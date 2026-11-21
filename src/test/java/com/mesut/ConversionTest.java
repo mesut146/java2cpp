@@ -1,5 +1,6 @@
 package com.mesut;
 
+import com.mesut.j2cpp.Config;
 import com.mesut.j2cpp.Converter;
 import com.mesut.j2cpp.map.Mapper;
 import org.junit.Test;
@@ -40,6 +41,8 @@ public class ConversionTest {
     @Test
     public void convertsListSampleWithCppMappers() throws Exception {
         Path out = tempOut();
+        boolean old = Config.useMappers;
+        Config.useMappers = true;
         Mapper.instance.initMappers();
         Converter converter = new Converter(sampleRoot().toString(), out.toString());
         converter.getFilter().addIncludeClass("mapper.ListTest");
@@ -48,6 +51,7 @@ public class ConversionTest {
         assertTrue(Files.exists(source));
         String cpp = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
         assertTrue("List.add was not mapped: " + cpp, cpp.contains("push_back"));
+        Config.useMappers = old;
     }
 
     @Test

@@ -29,7 +29,7 @@ public class CmdTest {
         Path src = source("Simple");
         Path out = Files.createTempDirectory("j2cpp-out");
 
-        Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString()});
+        Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()});
 
         assertTrue("header was not written", Files.exists(out.resolve("demo/Simple.h")));
         assertTrue("source was not written", Files.exists(out.resolve("src/demo/Simple.cpp")));
@@ -52,6 +52,30 @@ public class CmdTest {
         }
         assertTrue(err.toString("UTF-8").contains("missing source path"));
         assertTrue(out.toString("UTF-8").contains("usage:"));
+    }
+
+    @Test
+    public void mappersAreOptIn() throws Exception {
+        Path src = Files.createTempDirectory("j2cpp-src");
+        Files.createDirectories(src.resolve("demo"));
+        Files.write(src.resolve("demo/Raw.java"),
+                ("package demo;\n" +
+                        "import java.util.List;\n" +
+                        "public class Raw {\n" +
+                        "    public int test(List<Integer> xs) { xs.add(1); return xs.size(); }\n" +
+                        "}\n").getBytes(StandardCharsets.UTF_8));
+        Path out = Files.createTempDirectory("j2cpp-out");
+        boolean old = Config.useMappers;
+        try {
+            Config.useMappers = true;
+            Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString()});
+        }
+        finally {
+            Config.useMappers = old;
+        }
+        String cpp = new String(Files.readAllBytes(out.resolve("src/demo/Raw.cpp")), StandardCharsets.UTF_8);
+        assertTrue("default mode must keep the JRE types: " + cpp, cpp.contains("java::util::List"));
+        assertTrue("JRE runtime header missing: " + cpp, cpp.contains("jre/java/util/List.h"));
     }
 
     @Test
@@ -94,7 +118,7 @@ public class CmdTest {
                         "    }\n" +
                         "}\n").getBytes(StandardCharsets.UTF_8));
         Path out = Files.createTempDirectory("j2cpp-out");
-        Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString()});
+        Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()});
         String cpp = new String(Files.readAllBytes(out.resolve("src/demo/MappedCalls.cpp")), StandardCharsets.UTF_8);
         assertTrue("add() was not mapped: " + cpp, cpp.contains("xs->push_back(1)"));
         assertTrue("size() was not mapped: " + cpp, cpp.contains("xs->size()"));

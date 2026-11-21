@@ -54,7 +54,17 @@ public class RawGenericClasspathTest {
                 "-C", classes.toString(), ".").redirectErrorStream(true).start().waitFor());
 
         Path compiler = CppTestSupport.compiler();
-        Path out = CppTestSupport.convertWithClasspath(JAVA, "use", "U", "raw-generic", jar);
+        //the C++-container stub shape is asserted by CppCompileTest in mapper mode;
+        //this test pins the legacy mapper path still working
+        boolean old = com.mesut.j2cpp.Config.useMappers;
+        com.mesut.j2cpp.Config.useMappers = true;
+        Path out;
+        try {
+            out = CppTestSupport.convertWithClasspath(JAVA, "use", "U", "raw-generic", jar);
+        }
+        finally {
+            com.mesut.j2cpp.Config.useMappers = old;
+        }
 
         String stub = CppTestSupport.generated(out, "lib/lib/Legacy.h");
         CppTestSupport.assertContains(stub,

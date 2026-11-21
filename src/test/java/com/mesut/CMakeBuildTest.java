@@ -28,13 +28,15 @@ public class CMakeBuildTest {
 
         Path src = Path.of("src/test/resources/samples").toAbsolutePath();
         Path out = Files.createTempDirectory("j2cpp-cmake-out");
-        Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString()});
+        Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()});
 
         String cmakeLists = new String(Files.readAllBytes(out.resolve("CMakeLists.txt")), StandardCharsets.UTF_8);
         assertTrue("no sources in CMakeLists:\n" + cmakeLists, cmakeLists.contains("src/base/Box.cpp"));
         assertTrue("library target missing:\n" + cmakeLists, cmakeLists.contains("add_library(mylib STATIC"));
         assertTrue("runtime include dir missing:\n" + cmakeLists, cmakeLists.contains("cppRt"));
         assertTrue("runtime headers not copied", Files.isRegularFile(out.resolve("cppRt/j2cpp_str.h")));
+        assertTrue("C++17 not requested:\n" + cmakeLists,
+                cmakeLists.contains("set(CMAKE_CXX_STANDARD 17)"));
 
         Path build = Files.createDirectories(out.resolve("build"));
         Process cfg = new ProcessBuilder(cmake.toString(), "..",

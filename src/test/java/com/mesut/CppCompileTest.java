@@ -1,6 +1,7 @@
 package com.mesut;
 
 import com.mesut.j2cpp.Cmd;
+import com.mesut.j2cpp.Config;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
@@ -63,7 +64,8 @@ public class CppCompileTest {
                 "    }\n" +
                 "}\n").getBytes(StandardCharsets.UTF_8));
         fixturesOut = Files.createTempDirectory("j2cpp-compile-out");
-        Cmd.main(new String[]{"-src", src.toString(), "-out", fixturesOut.toString()});
+        Config.useMappers = true;
+        Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", fixturesOut.toString()});
     }
 
     private Path generated(String pkg, String className) {
@@ -100,7 +102,8 @@ public class CppCompileTest {
         if (cachedSamples == null) {
             Path src = Path.of("src/test/resources/samples").toAbsolutePath();
             Path out = Files.createTempDirectory("j2cpp-samples-out");
-            Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString()});
+            Config.useMappers = true;
+            Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()});
             cachedSamples = out;
         }
         return cachedSamples;

@@ -57,7 +57,7 @@ public class RuntimeHeadersTest {
     public void generatedCodeUsesNarrowHeaders() throws Exception {
         Path src = Path.of("src/test/resources/samples").toAbsolutePath();
         Path out = Files.createTempDirectory("j2cpp-headers-out");
-        Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString()});
+        Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()});
         try (Stream<Path> files = Files.walk(out.resolve("src"))) {
             for (Path cpp : files.filter(p -> p.toString().endsWith(".cpp")).toArray(Path[]::new)) {
                 String text = new String(Files.readAllBytes(cpp), StandardCharsets.UTF_8);

@@ -88,7 +88,7 @@ final class CppTestSupport {
         Files.createDirectories(dir);
         Files.write(dir.resolve(cls + ".java"), java.getBytes(StandardCharsets.UTF_8));
         Path out = Files.createTempDirectory("j2cpp-" + prefix + "-out");
-        Cmd.main(new String[]{"-src", src.toString(), "-out", out.toString(),
+        Cmd.main(new String[]{"-mappers", "-src", src.toString(), "-out", out.toString(),
                 "-cp", classpath.toString()});
         return out;
     }
@@ -101,8 +101,8 @@ final class CppTestSupport {
         Files.write(dir.resolve(cls + ".java"), java.getBytes(StandardCharsets.UTF_8));
         Path out = Files.createTempDirectory("j2cpp-" + prefix + "-out");
         String[] args = useMappers
-                ? new String[]{"-src", src.toString(), "-out", out.toString()}
-                : new String[]{"-src", src.toString(), "-out", out.toString(), "-no-mappers"};
+                ? new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()}
+                : new String[]{"-no-mappers", "-src", src.toString(), "-out", out.toString()};
         boolean old = Config.useMappers;
         try {
             Config.useMappers = useMappers;
@@ -159,7 +159,10 @@ final class CppTestSupport {
         return compile(out, compiler, Arrays.asList(out.resolve(sourceRelative)), main, exeName);
     }
 
-    /** Syntax-check generated sources without linking. */
+    /**
+     * Syntax-check generated sources without linking. Headers are compiled one
+     * by one for the nested-type test, so include the runtime dirs as well.
+     */
     public static RunResult compileOnly(Path out, Path compiler, List<Path> sources,
                                         String... extraFlags) throws Exception {
         List<String> command = new ArrayList<>();
@@ -168,6 +171,10 @@ final class CppTestSupport {
         command.add("-fsyntax-only");
         command.add("-I" + Path.of("cppRt").toAbsolutePath());
         command.add("-I" + out.toString());
+        command.add("-I" + out.resolve("src").toString());
+        command.add("-I" + out.resolve("cppRt").toString());
+        command.add("-I" + out.resolve("jre").toString());
+        command.add("-I" + out.resolve("lib").toString());
         command.addAll(Arrays.asList(extraFlags));
         for (Path source : sources) {
             command.add(source.toString());
@@ -188,11 +195,22 @@ final class CppTestSupport {
 
     /** Run an executable, keeping stdout and stderr separate. */
     public static RunResult runSeparate(Path exe) throws Exception {
-        Process run = new ProcessBuilder(exe.toString()).start();
-        String stdout = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        String stderr = new String(run.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-        int exit = run.waitFor(60, TimeUnit.SECONDS) ? run.exitValue() : -1;
-        return new RunResult(exit, stdout + stderr, stdout, stderr);
+        Path out = Files.createTempFile("j2cpp-run", ".out");
+        Path err = Files.createTempFile("j2cpp-run", ".err");
+        try {
+            Process run = new ProcessBuilder(exe.toString())
+                    .redirectOutput(out.toFile())
+                    .redirectError(err.toFile())
+                    .start();
+            int exit = run.waitFor(60, TimeUnit.SECONDS) ? run.exitValue() : -1;
+            String stdout = new String(Files.readAllBytes(out), StandardCharsets.UTF_8);
+            String stderr = new String(Files.readAllBytes(err), StandardCharsets.UTF_8);
+            return new RunResult(exit, stdout + stderr, stdout, stderr);
+        }
+        finally {
+            Files.deleteIfExists(out);
+            Files.deleteIfExists(err);
+        }
     }
 
     public static void assertContains(String text, String fragment) {
