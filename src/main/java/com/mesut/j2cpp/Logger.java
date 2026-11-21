@@ -12,7 +12,16 @@ public class Logger {
     public static boolean hasErrors = false;
     static PrintWriter writer;
 
+    /** Reset error tracking before a new conversion. */
+    public static void reset() {
+        hasErrors = false;
+    }
+
     public static void init(Path file) throws IOException {
+        //do not leak the previous run's handle if this JVM converts more than once
+        if (writer != null) {
+            writer.close();
+        }
         if (!Files.exists(file)) {
             Files.createDirectories(file.getParent());
             Files.createFile(file);

@@ -42,7 +42,7 @@ public class HeaderWriter {
         this.dir = dir;
     }
 
-    public void all(CompilationUnit cu) {
+    public void writeHeaders(CompilationUnit cu) {
         this.cu = cu;
         for (Object o : cu.types()) {
             AbstractTypeDeclaration decl = (AbstractTypeDeclaration) o;
@@ -62,8 +62,17 @@ public class HeaderWriter {
         }
     }
 
-    String cname(ITypeBinding binding) {
-        String name = binding.getBinaryName()
+    //true when the type's superclass chain already implements the interface
+    private static boolean implementsType(ITypeBinding type, ITypeBinding iface) {
+        if (type == null) return false;
+        if (type.getErasure().isEqualTo(iface.getErasure())) return true;
+        for (ITypeBinding i : type.getInterfaces()) {
+            if (implementsType(i, iface)) return true;
+        }
+        return implementsType(type.getSuperclass(), iface);
+    }
+
+    String cname(ITypeBinding binding) {        String name = binding.getBinaryName()
                 .replace("$", "_");
         int i = name.lastIndexOf(".");
         //if(i==-1) i=0;
@@ -268,11 +277,25 @@ public class HeaderWriter {
         code.write("#pragma once\n\n#include <string>\n#include <vector>\n");
 
         ITypeBinding binding = node.resolveBinding();
+        //field initializers are emitted inline below, so their expressions may
+        //need runtime headers that signature-based collection cannot see
+        Set<String> initIncludes = new LinkedHashSet<>();
+        for (BodyDeclaration body : (List<BodyDeclaration>) (List<?>) node.bodyDeclarations()) {
+            if (!(body instanceof FieldDeclaration)) continue;
+            for (Object o : ((FieldDeclaration) body).fragments()) {
+                VariableDeclarationFragment frag = (VariableDeclarationFragment) o;
+                if (frag.getInitializer() == null) continue;
+                SourceVisitor scanner = new SourceVisitor(null, null);
+                scanner.binding = binding;
+                frag.getInitializer().accept(scanner);
+                initIncludes.addAll(scanner.includes);
+            }
+        }
         for (String header : sourceIncludes(binding, (List<BodyDeclaration>) (List<?>) node.bodyDeclarations())) {
             code.write("#include \"%s\"\n", header);
         }
         //mapped types used in the header need their runtime headers too
-        Set<String> mappedIncludes = new LinkedHashSet<>();
+        Set<String> mappedIncludes = new LinkedHashSet<>(initIncludes);
         collectMappedIncludes(binding.getSuperclass(), mappedIncludes);
         for (ITypeBinding iface : binding.getInterfaces()) collectMappedIncludes(iface, mappedIncludes);
         for (BodyDeclaration body : (List<BodyDeclaration>) (List<?>) node.bodyDeclarations()) {
@@ -325,15 +348,27 @@ public class HeaderWriter {
             code.line("%s>\n", template);
         }
         code.line("class %s: ", cname(binding));
-        if (node.getSuperclassType() != null) {
-            code.write("public %s", binding.getSuperclass());
-        }
-        else {
-            code.write("public %s", TypeHelper.getObjectType());
+        //interfaces already inherit Object, and a superclass may already implement
+        //some of the declared interfaces; repeating them makes the base ambiguous
+        ITypeBinding superType = binding.getSuperclass();
+        boolean hasRealSuper = superType != null
+                && !"java.lang.Object".equals(superType.getQualifiedName());
+        List<ITypeBinding> bases = new ArrayList<>();
+        if (hasRealSuper) {
+            bases.add(superType);
         }
         for (ITypeBinding iface : binding.getInterfaces()) {
-            code.write(", ");
-            code.write("public %s", iface);
+            if (hasRealSuper && implementsType(superType, iface)) continue;
+            bases.add(iface);
+        }
+        if (bases.isEmpty()) {
+            code.write("public %s", TypeHelper.getObjectType());
+        }
+        else {
+            for (int i = 0; i < bases.size(); i++) {
+                if (i > 0) code.write(", ");
+                code.write("public %s", bases.get(i));
+            }
         }
         code.write("{\n");
         code.line("public:\n");
@@ -341,11 +376,30 @@ public class HeaderWriter {
         code.line("virtual ~%s() = default;\n", cname(binding));
         //non-static inner classes need a reference to the enclosing instance
         ITypeBinding outer = binding.getDeclaringClass();
-        if (outer != null && outer.isFromSource() && !Modifier.isStatic(binding.getModifiers())) {
+        boolean inner = outer != null && outer.isFromSource() && !Modifier.isStatic(binding.getModifiers());
+        boolean hasCtor = false;
+        for (Object body : node.bodyDeclarations()) {
+            if (body instanceof MethodDeclaration && ((MethodDeclaration) body).isConstructor()) {
+                hasCtor = true;
+                break;
+            }
+        }
+        if (inner) {
             code.line("%s* %s;\n", cname(outer), Config.parentName);
-            code.line("%s(%s* %s) : %s(%s) {}\n",
-                    cname(binding), cname(outer), Config.parentName,
-                    Config.parentName, Config.parentName);
+            //explicit constructors receive the enclosing instance as their first
+            //parameter; only add a synthetic one when Java declares none
+            if (!hasCtor) {
+                code.line("%s(%s* %s) : %s(%s) {}\n",
+                        cname(binding), cname(outer), Config.parentName,
+                        Config.parentName, Config.parentName);
+            }
+        }
+        //one declaration shared by all static initializer blocks
+        for (Object body : node.bodyDeclarations()) {
+            if (body instanceof Initializer && Modifier.isStatic(((Initializer) body).getModifiers())) {
+                code.line("static void si();\n");
+                break;
+            }
         }
         code.up();
         node.bodyDeclarations().forEach(body -> visitBody((BodyDeclaration) body, binding));
@@ -359,7 +413,7 @@ public class HeaderWriter {
         System.out.println("writing " + file);
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, code.toString().getBytes());
+            Files.write(file, code.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -374,11 +428,32 @@ public class HeaderWriter {
         ITypeBinding binding = node.resolveBinding();
         Set<String> baseHeaders = new LinkedHashSet<>();
         for (ITypeBinding iface : binding.getInterfaces()) addSourceInclude(iface, baseHeaders);
-        for (String header : baseHeaders) code.write("#include \"%s\"\n", header);
+        //a compact constructor body is inlined in the header, so its includes
+        //must be emitted here as well
+        for (Object o : node.bodyDeclarations()) {
+            if (o instanceof MethodDeclaration && ((MethodDeclaration) o).isCompactConstructor()
+                    && ((MethodDeclaration) o).getBody() != null) {
+                SourceVisitor scanner = new SourceVisitor(null, null);
+                scanner.binding = binding;
+                ((MethodDeclaration) o).getBody().accept(scanner);
+                baseHeaders.addAll(scanner.includes);
+            }
+        }
+        for (String header : baseHeaders) code.write("%s\n", new IncludeStmt(header));
         nsBegin();
-        code.line("class %s: public %s", cname(binding), TypeHelper.getObjectType());
-        for (ITypeBinding iface : binding.getInterfaces()) {
-            code.write(", public %s", iface);
+        //interfaces already derive from Object; adding it again is ambiguous
+        List<ITypeBinding> recBases = new ArrayList<>();
+        for (ITypeBinding iface : binding.getInterfaces()) recBases.add(iface);
+        if (recBases.isEmpty()) {
+            code.line("class %s: public %s", cname(binding), TypeHelper.getObjectType());
+        }
+        else {
+            code.line("class %s: ", cname(binding));
+            for (int i = 0; i < recBases.size(); i++) {
+                if (i > 0) code.write(", ");
+                code.write("public %s", recBases.get(i));
+            }
+            code.write("\n");
         }
         code.write("{\n");
         code.line("public:\n");
@@ -388,34 +463,80 @@ public class HeaderWriter {
             SingleVariableDeclaration comp = (SingleVariableDeclaration) o;
             code.line("%s _%s;\n", code.ptr(comp.getType().resolveBinding()), comp.getName());
         }
-        //canonical constructor
-        code.write("%s(", cname(binding));
-        for (int i = 0; i < node.recordComponents().size(); i++) {
-            if (i > 0) code.write(", ");
-            SingleVariableDeclaration comp = (SingleVariableDeclaration) node.recordComponents().get(i);
-            code.write("%s p%s", code.ptr(comp.getType().resolveBinding()), i);
+        //methods the record explicitly declares replace the synthesized ones
+        Set<String> declared = new LinkedHashSet<>();
+        MethodDeclaration compactCtor = null;
+        boolean hasCtor = false;
+        for (Object o : node.bodyDeclarations()) {
+            if (!(o instanceof MethodDeclaration)) continue;
+            MethodDeclaration md = (MethodDeclaration) o;
+            declared.add(md.getName().getIdentifier());
+            if (md.isConstructor()) {
+                hasCtor = true;
+                if (md.isCompactConstructor()) compactCtor = md;
+            }
         }
-        code.write(")");
-        if (!node.recordComponents().isEmpty()) {
-            code.write(" : ");
+        if (compactCtor != null) {
+            //a compact constructor still receives the canonical parameters: emit
+            //the canonical signature and inline the body with components renamed
+            code.write("%s(", cname(binding));
             for (int i = 0; i < node.recordComponents().size(); i++) {
                 if (i > 0) code.write(", ");
                 SingleVariableDeclaration comp = (SingleVariableDeclaration) node.recordComponents().get(i);
-                code.write("_%s(p%d)", comp.getName(), i);
+                code.write("%s p%s", code.ptr(comp.getType().resolveBinding()), i);
             }
+            code.write(")");
+            if (!node.recordComponents().isEmpty()) {
+                code.write(" : ");
+                for (int i = 0; i < node.recordComponents().size(); i++) {
+                    if (i > 0) code.write(", ");
+                    SingleVariableDeclaration comp = (SingleVariableDeclaration) node.recordComponents().get(i);
+                    code.write("_%s(p%d)", comp.getName(), i);
+                }
+            }
+            code.write(" ");
+            sourceVisitor = new SourceVisitor(null, null);
+            sourceVisitor.binding = binding;
+            for (Object o : node.recordComponents()) {
+                sourceVisitor.compactComponents.add(
+                        ((SingleVariableDeclaration) o).getName().getIdentifier());
+            }
+            ((MethodDeclaration) compactCtor).getBody().accept(sourceVisitor);
+            code.write("%s\n", sourceVisitor.code.toString());
+            sourceVisitor = null;
         }
-        code.write(" {}\n");
+        else if (!hasCtor) {
+            //synthesized canonical constructor
+            code.write("%s(", cname(binding));
+            for (int i = 0; i < node.recordComponents().size(); i++) {
+                if (i > 0) code.write(", ");
+                SingleVariableDeclaration comp = (SingleVariableDeclaration) node.recordComponents().get(i);
+                code.write("%s p%s", code.ptr(comp.getType().resolveBinding()), i);
+            }
+            code.write(")");
+            if (!node.recordComponents().isEmpty()) {
+                code.write(" : ");
+                for (int i = 0; i < node.recordComponents().size(); i++) {
+                    if (i > 0) code.write(", ");
+                    SingleVariableDeclaration comp = (SingleVariableDeclaration) node.recordComponents().get(i);
+                    code.write("_%s(p%d)", comp.getName(), i);
+                }
+            }
+            code.write(" {}\n");
+        }
         //accessors: componentName()
         for (Object o : node.recordComponents()) {
             SingleVariableDeclaration comp = (SingleVariableDeclaration) o;
+            String name = comp.getName().getIdentifier();
+            if (declared.contains(name)) continue;
             code.write("%s %s() { return _%s; }\n", code.ptr(comp.getType().resolveBinding()),
-                    comp.getName(), comp.getName());
+                    name, name);
         }
         //synthesized Object methods (toString/equals/hashCode)
-        emitRecordObjectMethods(node, binding);
+        emitRecordObjectMethods(node, binding, declared);
         //explicit methods declared in the record body
         for (Object o : node.bodyDeclarations()) {
-            if (o instanceof MethodDeclaration) {
+            if (o instanceof MethodDeclaration && !((MethodDeclaration) o).isCompactConstructor()) {
                 visitBody((BodyDeclaration) o, binding);
             }
         }
@@ -425,7 +546,7 @@ public class HeaderWriter {
         System.out.println("writing " + file);
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, code.toString().getBytes());
+            Files.write(file, code.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -433,53 +554,60 @@ public class HeaderWriter {
     }
 
     //emit the three methods Java auto-generates for a record
-    private void emitRecordObjectMethods(RecordDeclaration node, ITypeBinding binding) {
+    private void emitRecordObjectMethods(RecordDeclaration node, ITypeBinding binding,
+                                        Set<String> declared) {
         List<SingleVariableDeclaration> comps = new ArrayList<>();
         for (Object o : node.recordComponents()) comps.add((SingleVariableDeclaration) o);
         String cls = cname(binding);
 
         //toString: Class[field=value, ...]
-        code.write("std::string* toString() {\n");
-        StringBuilder fmt = new StringBuilder(cls).append("[");
-        for (int i = 0; i < comps.size(); i++) {
-            if (i > 0) fmt.append(", ");
-            fmt.append(comps.get(i).getName()).append("=%s");
+        if (!declared.contains("toString")) {
+            code.write("std::string* toString() {\n");
+            StringBuilder fmt = new StringBuilder(cls).append("[");
+            for (int i = 0; i < comps.size(); i++) {
+                if (i > 0) fmt.append(", ");
+                fmt.append(comps.get(i).getName()).append("=%s");
+            }
+            fmt.append("]");
+            code.write("return CppHelper::format(new std::string(\"%s\")", fmt);
+            for (SingleVariableDeclaration c : comps) {
+                code.write(", CppHelper::valueToString(_%s)", c.getName());
+            }
+            code.write(");\n}\n");
         }
-        fmt.append("]");
-        code.write("return CppHelper::format(new std::string(\"%s\")", fmt);
-        for (SingleVariableDeclaration c : comps) {
-            code.write(", CppHelper::valueToString(_%s)", c.getName());
-        }
-        code.write(");\n}\n");
 
         //equals: same type and all components equal
-        code.write("bool equals(java::lang::Object* o) {\n");
-        if (comps.isEmpty()) {
-            code.write("return dynamic_cast<%s*>(o) != nullptr;\n}\n", cls);
-        }
-        else {
-            code.write("auto other = dynamic_cast<%s*>(o);\n", cls);
-            code.write("if (!other) return false;\n");
-            code.write("return ");
-            for (int i = 0; i < comps.size(); i++) {
-                if (i > 0) code.write(" && ");
-                code.write("CppHelper::eq(_%s, other->_%s)", comps.get(i).getName(), comps.get(i).getName());
+        if (!declared.contains("equals")) {
+            code.write("bool equals(java::lang::Object* o) {\n");
+            if (comps.isEmpty()) {
+                code.write("return dynamic_cast<%s*>(o) != nullptr;\n}\n", cls);
             }
-            code.write(";\n}\n");
+            else {
+                code.write("auto other = dynamic_cast<%s*>(o);\n", cls);
+                code.write("if (!other) return false;\n");
+                code.write("return ");
+                for (int i = 0; i < comps.size(); i++) {
+                    if (i > 0) code.write(" && ");
+                    code.write("CppHelper::eq(_%s, other->_%s)", comps.get(i).getName(), comps.get(i).getName());
+                }
+                code.write(";\n}\n");
+            }
         }
 
         //hashCode: Java-style 31*h + component hash
-        code.write("int hashCode() {\n");
-        if (comps.isEmpty()) {
-            code.write("return 1;\n}\n");
-        }
-        else {
-            code.write("return CppHelper::hashCombine(");
-            for (int i = 0; i < comps.size(); i++) {
-                if (i > 0) code.write(", ");
-                code.write("_%s", comps.get(i).getName());
+        if (!declared.contains("hashCode")) {
+            code.write("int hashCode() {\n");
+            if (comps.isEmpty()) {
+                code.write("return 1;\n}\n");
             }
-            code.write(");\n}\n");
+            else {
+                code.write("return CppHelper::hashCombine(");
+                for (int i = 0; i < comps.size(); i++) {
+                    if (i > 0) code.write(", ");
+                    code.write("_%s", comps.get(i).getName());
+                }
+                code.write(");\n}\n");
+            }
         }
     }
 
@@ -490,49 +618,7 @@ public class HeaderWriter {
         else if (body instanceof MethodDeclaration) {
             visit((MethodDeclaration) body);
         }
-        else if (body instanceof Initializer) {
-            if (Modifier.isStatic(body.getModifiers())) {
-                code.line("static void si();\n");
-            }
-        }
-    }
-
-    CBlockStatement initEnum(CClass cc) {
-        //add ordinal field
-        CField ord = new CField();
-        ord.type = new CType("int");
-        ord.name = new CName("ordinal");
-        cc.addField(ord);
-        //enum cons name field
-        CField name = new CField();
-        name.type = Mapper.instance.mapType(TypeHelper.getStringType(), cc);
-        name.name = new CName("cons_name");
-        cc.addField(name);
-        //init method for ordinal & cons name
-        CMethod init = new CMethod();
-        init.name = new CName("init_cons");
-        init.type = TypeHelper.getVoidType();
-        init.setStatic(true);
-        init.body = new CBlockStatement();
-        cc.addMethod(init);
-        //static init
-        mainEntrySiCall(init);
-        //toString method
-        CMethod toStr = new CMethod();
-        toStr.name = new CName("toString");
-        toStr.type = Mapper.instance.mapType(TypeHelper.getStringType(), cc);
-        toStr.body = new CBlockStatement();
-        toStr.body.addStatement(new CReturnStatement(name.name));
-        cc.addMethod(toStr);
-        //compareTo method
-        CMethod cmp = new CMethod();
-        cmp.name = new CName("compareTo");
-        cmp.type = new CType("int");
-        cmp.addParam(new CParameter(cc.getType(), CName.simple("other")));
-        cmp.body = new CBlockStatement();
-        cmp.body.addStatement(new CReturnStatement(new CInfixExpression(CName.simple("ordinal"), new CMethodInvocation(CName.simple("other"), CName.simple("ordinal"), true), "==")));
-        cc.addMethod(cmp);
-        return init.body;
+        //static initializers are declared once by visit(TypeDeclaration)
     }
 
     public void visit(EnumDeclaration n) {
@@ -540,9 +626,27 @@ public class HeaderWriter {
         code.write("#pragma once\n\n#include <string>\n");
 
         ITypeBinding binding = n.resolveBinding();
+        //interfaces already derive from Object, so use them as bases instead of
+        //adding Object again (which would be ambiguous)
+        List<ITypeBinding> enumBases = new ArrayList<>();
+        for (ITypeBinding iface : binding.getInterfaces()) enumBases.add(iface);
+        Set<String> enumHeaders = new LinkedHashSet<>();
+        for (ITypeBinding iface : enumBases) addSourceInclude(iface, enumHeaders);
+        //includes must be outside the namespace
+        for (String header : enumHeaders) code.write("#include \"%s\"\n", header);
         nsBegin();
-        //Object has a generated stub; java::lang::Enum does not
-        code.line("class %s: public %s{\n", cname(binding), TypeHelper.getObjectType());
+        if (enumBases.isEmpty()) {
+            //Object has a generated stub; java::lang::Enum does not
+            code.line("class %s: public %s{\n", cname(binding), TypeHelper.getObjectType());
+        }
+        else {
+            code.line("class %s: ", cname(binding));
+            for (int i = 0; i < enumBases.size(); i++) {
+                if (i > 0) code.write(", ");
+                code.write("public %s", enumBases.get(i));
+            }
+            code.write("{\n");
+        }
         code.line("public:\n");
         code.up();
         int ordinal = 0;
@@ -596,7 +700,7 @@ public class HeaderWriter {
         System.out.println("writing " + file);
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, code.toString().getBytes());
+            Files.write(file, code.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -606,28 +710,37 @@ public class HeaderWriter {
     public void visit(FieldDeclaration node, ITypeBinding clazz) {
         boolean isStatic = Modifier.isStatic(node.getModifiers()) || clazz.isInterface();
         for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) node.fragments()) {
-            ITypeBinding type = frag.resolveBinding().getType();
+            IVariableBinding field = frag.resolveBinding();
+            ITypeBinding type = field != null ? field.getType() : node.getType().resolveBinding();
+            if (type == null) continue;
             //interface fields are implicitly final; a compile-time constant can
             //be constexpr so uses in other translation units need no definition
-            IVariableBinding field = frag.resolveBinding();
+            boolean isFinal = Modifier.isFinal(node.getModifiers()) || clazz.isInterface();
             boolean coe = isStatic && frag.getInitializer() != null && type.isPrimitive()
-                    && (Modifier.isFinal(node.getModifiers()) || clazz.isInterface())
-                    && field != null && field.getConstantValue() != null;
-            boolean cof = isStatic && Config.static_field_cofui && Modifier.isFinal(node.getModifiers()) && !type.isPrimitive();
+                    && isFinal && field != null && field.getConstantValue() != null;
+            //interface fields are defined inline here; classes use an out-of-line
+            //construct-on-first-use accessor instead
+            boolean ifaceField = isStatic && clazz.isInterface()
+                    && !coe && frag.getInitializer() != null;
+            boolean cof = isStatic && Config.static_field_cofui
+                    && Modifier.isFinal(node.getModifiers())
+                    && !type.isPrimitive() && frag.getInitializer() != null
+                    && !ifaceField;
+            CName name = Mapper.instance.mapFieldName(frag.getName().getIdentifier(), clazz);
 
             code.line("");
             if (isStatic) {
-                code.write("static ");
+                code.write(ifaceField ? "inline static " : "static ");
                 if (coe) {
                     code.write("constexpr ");
                 }
             }
-            code.write("%s %s", code.ptr(type), Mapper.instance.mapFieldName(frag.getName().getIdentifier(), clazz));
+            code.write("%s %s", code.ptr(type), name);
             if (cof) {
                 code.write("();\n");
-                return;
+                continue;
             }
-            if (coe || frag.getInitializer() != null && !Config.fields_in_constructors) {
+            if (coe || ifaceField || (!isStatic && frag.getInitializer() != null)) {
                 sourceVisitor = new SourceVisitor(null, null);
                 sourceVisitor.binding = clazz;
                 frag.getInitializer().accept(sourceVisitor);
@@ -684,9 +797,10 @@ public class HeaderWriter {
         boolean privateMethod = Modifier.isPrivate(binding.getModifiers());
         //only a declaration without a body is a pure virtual; Java interface
         //default/static methods carry their implementation and stay callable
-        boolean abstractMethod = binding.getDeclaringClass().isInterface()
-                && !binding.isConstructor() && !staticMethod && !privateMethod
-                && node.getBody() == null;
+        boolean abstractMethod = node.getBody() == null && !binding.isConstructor()
+                && !staticMethod && !privateMethod
+                && (binding.getDeclaringClass().isInterface()
+                || Modifier.isAbstract(binding.getModifiers()));
         CMethod cm = ClassMap.sourceMap.getMethod(binding);
         boolean virtualMethod = !staticMethod && !privateMethod
                 && cm != null && cm.isVirtual();
@@ -712,6 +826,16 @@ public class HeaderWriter {
             code.write("%s %s", rendered, Mapper.instance.mapParamName(param.getName().getIdentifier()));
             if (i < node.parameters().size() - 1) code.write(", ");
         }
+        //the enclosing instance is appended to inner class constructors; the
+        //synthetic constructor emitted at the top of the class already has it
+        ITypeBinding declaring = binding.getDeclaringClass();
+        ITypeBinding outer = declaring == null ? null : declaring.getDeclaringClass();
+        boolean innerCtor = binding.isConstructor() && outer != null && outer.isFromSource()
+                && !Modifier.isStatic(declaring.getModifiers());
+        if (innerCtor) {
+            if (!node.parameters().isEmpty()) code.write(", ");
+            code.write("%s* %s", cname(outer), Config.parentName);
+        }
         code.write(")");
         if (cm != null && cm.isOverride && !Modifier.isStatic(binding.getModifiers())) {
             code.write(" override");
@@ -726,33 +850,4 @@ public class HeaderWriter {
         TypeVisitor.activeTypeVars = oldVars;
     }
 
-    //make main entry call this method
-    void mainEntrySiCall(CMethod method) {
-        //main entry should call this
-        CMethod si = getSiInit();
-        CMethodInvocation call = new CMethodInvocation(method.parent.getType(), method.name, false);
-        si.body.addStatement(new CExpressionStatement(call));
-    }
-
-    //static initializer
-    public void visit(Initializer node, ITypeBinding cc) {
-        CMethod method = new CMethod();
-        method.name = CName.from(Config.static_init_name);
-        method.type = TypeHelper.getVoidType();
-        method.setStatic(true);
-
-
-        //main entry should call this
-        mainEntrySiCall(method);
-    }
-
-    //get static initializer method init main entry
-    CMethod getSiInit() {
-        for (CMethod method : ClassMap.sourceMap.mainClass.methods) {
-            if (method.name.is("si_init")) {
-                return method;
-            }
-        }
-        return null;//never happens
-    }
 }

@@ -3,6 +3,7 @@ package com.mesut.j2cpp;
 
 import com.mesut.j2cpp.ast.*;
 import com.mesut.j2cpp.cppast.stmt.CBlockStatement;
+import com.mesut.j2cpp.map.BindingMap;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.util.*;
 import com.mesut.j2cpp.visitor.*;
@@ -102,7 +103,7 @@ public class Converter {
 
     //the generated project should build without external include paths
     private static final String[] RUNTIME_HEADERS = {
-            "CppHelper.h", "j2cpp_str.h", "j2cpp_num.h", "j2cpp_obj.h", "j2cpp_rand.h",
+            "CppHelper.h", "j2cpp_class.h", "j2cpp_str.h", "j2cpp_num.h", "j2cpp_obj.h", "j2cpp_rand.h",
             "j2cpp_arr.h", "j2cpp_fs.h", "j2cpp_io.h", "j2cpp_ex.h", "j2cpp_ctrl.h",
             "j2cpp_traits.h"
     };
@@ -130,6 +131,10 @@ public class Converter {
     }
 
     public void stats() {
+        ClassMap.reset();
+        BindingMap.reset();
+        LibHandler.reset();
+        Logger.reset();
         try {
             Files.createDirectories(destDir);
             sourceList = new ArrayList<>();
@@ -152,7 +157,16 @@ public class Converter {
         }
     }
 
+    /** true when conversion aborted because of an I/O or internal error */
+    public boolean failed = false;
+
     public void convert() {
+        //statics keep per-run state; clear it so repeated conversions in one JVM
+        //(tests, build daemons) do not leak classes or stubs between runs
+        ClassMap.reset();
+        BindingMap.reset();
+        LibHandler.reset();
+        Logger.reset();
         try {
             Files.createDirectories(destDir);
             Files.createDirectories(destSrc);
@@ -160,6 +174,7 @@ public class Converter {
             Files.createDirectories(headerDir);
             copyRuntimeHeaders();
             JreRuntime.copyTo(destDir);
+            JreRuntime.ensureObjectHeader(destDir);
             initCmake();
             initMain();
             preVisitDir();
@@ -169,8 +184,11 @@ public class Converter {
             if (Logger.hasErrors) {
                 System.err.println("conversion has errors check logs");
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            //a single broken source should not end the run silently or leave a
+            //partially generated project looking successful
             e.printStackTrace();
+            failed = true;
         }
         System.out.println("conversion done for " + count + " files");
     }
@@ -199,6 +217,27 @@ public class Converter {
 
     void writeForwards() throws IOException {
         if (Config.common_forwards) {
+            //every converted source class gets a forward declaration, grouped by
+            //its namespace, so headers and bodies can refer to each other freely
+            ForwardDeclarator declarator = new ForwardDeclarator(ClassMap.sourceMap);
+            List<CClass> sources = new ArrayList<>();
+            for (CClass cc : ClassMap.sourceMap.map.values()) {
+                if (cc.fromSource && cc.getType() != null) sources.add(cc);
+            }
+            sources.sort(Comparator.comparing(cc -> cc.getType().basicForm()));
+            for (CClass cc : sources) {
+                Namespace ns = cc.ns;
+                if (ns == null) ns = cc.getType().ns == null ? new Namespace() : cc.getType().ns;
+                String simple = cc.getType().getName();
+                //a class named like its own namespace (class base in namespace
+                //base) shadows the namespace and breaks qualified names such as
+                //base::Other, so leave it out of the forward list
+                if (!ns.parts.isEmpty() && simple.equals(ns.parts.get(ns.parts.size() - 1))) {
+                    continue;
+                }
+                declarator.add(cc, ns);
+            }
+            forwardHeader.forwardDeclarator = declarator;
             if (Config.include_common_forwards) {
                 forwardHeader.includes.add("lib/lib_common.h");
                 //source classes inherit from Object, which needs a complete type
@@ -284,16 +323,16 @@ public class Converter {
         visitor.handle(cu);
     }
 
-    void convertSingle2(Path path, CompilationUnit cu) {
+    void convertFile(Path path, CompilationUnit cu) {
         try {
             Path relativePath = srcDir.relativize(path);
             System.out.println("converting " + relativePath);
 
             HeaderWriter hw = new HeaderWriter(headerDir);
-            hw.all(cu);
+            hw.writeHeaders(cu);
 
             SourceVisitor sv = new SourceVisitor(destSrc, cu);
-            sv.all(relativePath);
+            sv.writeSourceFile(relativePath);
             String cppName = "src/" + relativePath.toString().replaceAll("\\.java$", ".cpp");
             target.sourceFiles.add(cppName);
 
@@ -307,7 +346,7 @@ public class Converter {
 
     //convert bodies
     public void convertSingle(Path path, CompilationUnit cu) {
-        convertSingle2(path, cu);
+        convertFile(path, cu);
     }
 
     public void writeCmake() throws IOException {

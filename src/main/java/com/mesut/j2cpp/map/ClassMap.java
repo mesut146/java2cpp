@@ -23,6 +23,12 @@ public class ClassMap {
     public Map<CType, CClass> map = new HashMap<>();
     public CClass mainClass;
 
+    /** Clear state between conversions; the instance is kept so existing refs stay valid. */
+    public static void reset() {
+        sourceMap.map.clear();
+        sourceMap.mainClass = null;
+    }
+
     public static CMethod getAddedMethod(CClass cc, IMethodBinding binding, List<CType> params, CType type) {
         String name = binding.getMethodDeclaration().getName();
         for (CMethod method : cc.methods) {

@@ -1,0 +1,15 @@
+{
+  "name": "java.lang.Class",
+  "target": "j2cpp::Class",
+  "include": "j2cpp_class.h",
+  "methods": [
+    {
+      "name": "getName()",
+      "target": "getName()"
+    },
+    {
+      "name": "getSimpleName()",
+      "target": "getName()"
+    }
+  ]
+}

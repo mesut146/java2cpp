@@ -21,12 +21,18 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class Mapper {
 
     public static Mapper instance = new Mapper();
     Map<String, ClassInfo> classMap;//java class -> info
+
+    /** Drop every mapping (built-in and user supplied) between runs. */
+    public static void reset() {
+        instance = new Mapper();
+    }
 
     public Mapper() {
         classMap = new HashMap<>();
@@ -44,7 +50,8 @@ public class Mapper {
         methodInfo.name = name;
     }
 
-    public static String map(String name) {
+    /** Escape Java identifiers that are reserved C++ keywords. */
+    public static String escapeCppKeyword(String name) {
         return name + "_renamed";
     }
 
@@ -53,7 +60,7 @@ public class Mapper {
                 "Boolean.json", "Integer.json", "sys.json", "arrays.json", "math.json",
                 "primitives.json", "double.json", "float.json", "long.json", "short.json",
                 "stringbuilder.json", "objects.json", "optional.json", "random.json", "uuid.json",
-                "printstream.json", "file.json", "path.json", "files.json",
+                "printstream.json", "file.json", "path.json", "files.json", "class.json",
                 "streams.json", "bufferedreader.json", "scanner.json", "printwriter.json",
                 "throwable.json", "number.json"};
         for (String mapper : all) {
@@ -265,8 +272,11 @@ public class Mapper {
     private static final String VAR_PATTERN = "\\$\\{varName\\}|\\$0";
 
     private String substitute(String line, List<Expression> args, ITypeBinding cc, String scopeVar, Set<String> out) {
-        for (int i = 0; i < args.size(); i++) {
-            line = line.replace("$" + (i + 1), toStr(args.get(i), cc, out));
+        //replace higher placeholders first and require a digit boundary so $1
+        //does not also rewrite the first digit of $10
+        for (int i = args.size(); i >= 1; i--) {
+            line = line.replaceAll("\\$" + i + "(?!\\d)",
+                    Matcher.quoteReplacement(toStr(args.get(i - 1), cc, out)));
         }
         line = line.replace("${varName}", scopeVar);
         return line.replace("$0", scopeVar);
@@ -424,7 +434,7 @@ public class Mapper {
 
     public String mapParamName(String name) {
         if (Util.isKeyword(name)) {
-            return map(name);
+            return escapeCppKeyword(name);
         }
         return name;
     }
@@ -437,18 +447,18 @@ public class Mapper {
         String org = name;
         CName res;
         if (Util.isKeyword(name)) {
-            name = map(name);
+            name = escapeCppKeyword(name);
         }
         else {
             for (CMethod method : cc.methods) {
                 if (method.name.is(name)) {
-                    name = map(name);
+                    name = escapeCppKeyword(name);
                     break;
                 }
             }
         }
         res = new CName(name);
-        res.orgName = org;
+        res.originalName = org;
         return res;
     }
 
@@ -465,18 +475,18 @@ public class Mapper {
         String org = name;
         CName res;
         if (Util.isKeyword(name)) {
-            name = map(name);
+            name = escapeCppKeyword(name);
         }
         else {
             for (IMethodBinding method : cc.getDeclaredMethods()) {
                 if (method.getName().equals(name)) {
-                    name = map(name);
+                    name = escapeCppKeyword(name);
                     break;
                 }
             }
         }
         res = new CName(name);
-        res.orgName = org;
+        res.originalName = org;
         return res;
     }
 

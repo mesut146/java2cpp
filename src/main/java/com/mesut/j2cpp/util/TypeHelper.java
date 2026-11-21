@@ -170,10 +170,7 @@ public class TypeHelper {
         for (Namespace ns : usings) {
             if (ns.getAll().equals(typeNs.getAll())) {
                 copied.ns = null;
-                return copied;
-            }
-            else {
-                return copied;
+                break;
             }
         }
         return copied;

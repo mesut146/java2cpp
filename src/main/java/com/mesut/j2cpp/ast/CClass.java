@@ -35,7 +35,6 @@ public class CClass extends CStatement {
     public boolean fromSource = true;
     public IncludeList includes = new IncludeList();
     CType type;
-    int anonyCount = 0;
     private boolean stubConstructorsReady = false;
 
     public CClass() {
@@ -64,14 +63,6 @@ public class CClass extends CStatement {
     public void addField(CField cf) {
         cf.parent = this;
         fields.add(cf);
-    }
-
-    public String getAnonyName() {
-        return name + "_" + anonyCount++;
-    }
-
-    public Template getTemplate() {
-        return template;
     }
 
     public CType getSuper() {
@@ -269,24 +260,6 @@ public class CClass extends CStatement {
             sb.append(modifier).append("\n");
             for (CField cf : list) {
                 sb.append(getIndent()).append(cf).append("\n");
-            }
-        }
-    }
-
-    public void handleBaseVirtuals() {
-        //create missing pure virtuals inherited from base
-        List<CType> all = new ArrayList<>(ifaces);
-        if (superClass != null) all.add(superClass);
-
-        all = all.stream().filter(type1 -> !type1.mapped).collect(Collectors.toList());
-        for (CType t : all) {
-            CClass cc = ClassMap.sourceMap.get(t);
-            if (cc.isInterface) {
-                for (CMethod method : cc.methods) {
-                    if (!method.isStatic()) {
-                        addMethod(method);
-                    }
-                }
             }
         }
     }

@@ -105,7 +105,7 @@ public class PreVisitor {
         //rename C++ keywords in generated declarations (call sites use mapMethodName too)
         String mappedName = Mapper.instance.mapMethodName(binding.getName());
         CName methodName = new CName(mappedName);
-        methodName.orgName = binding.getName();//keep lookup by the original Java name
+        methodName.originalName = binding.getName();//keep lookup by the original Java name
         method.name = methodName;
         method.type = type;
         method.isCons = binding.isConstructor();
@@ -159,10 +159,19 @@ public class PreVisitor {
         ITypeBinding superBinding = binding.getDeclaringClass().getSuperclass();
         boolean found = false;
         while (superBinding != null) {
+            //a mapped supertype (e.g. ArrayList -> std::vector) is not part of the
+            //generated C++ hierarchy, so its methods have no CMethod to mark
+            Mapper.ClassInfo info = Mapper.instance.findClass(superBinding);
+            if (info != null && info.target != null) {
+                break;
+            }
             for (IMethodBinding superMethod : superBinding.getDeclaredMethods()) {
                 if (binding.isSubsignature(superMethod)) {
                     found = true;
-                    ClassMap.sourceMap.getMethod(superMethod).setVirtual(true);
+                    CMethod superCm = ClassMap.sourceMap.getMethod(superMethod);
+                    if (superCm != null) {
+                        superCm.setVirtual(true);
+                    }
                 }
             }
             superBinding = superBinding.getSuperclass();

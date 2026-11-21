@@ -62,6 +62,10 @@ public class ForwardDeclarator {
     public String toString() {
         StringBuilder sb = new StringBuilder();
         sb.append("//forward declarations\n");
+        if (!nons.classList.isEmpty()) {
+            sb.append(nons);
+            sb.append("\n");
+        }
         for (NamespaceDecl dec : nsList) {
             sb.append(dec);
             sb.append("\n");

@@ -13,19 +13,19 @@ public class CName extends CExpression {
     public Namespace namespace;//for class names
     public String name;
     public List<CType> typeArgs = new ArrayList<>();//template method call
-    public String orgName;
+    public String originalName;
 
     public CName(String name) {
         if (name.contains("::")) {
             String[] arr = name.split("::");
-            this.orgName = arr[arr.length - 1];
+            this.originalName = arr[arr.length - 1];
             this.name = arr[arr.length - 1];
             if (arr.length > 1) {
                 namespace = new Namespace(Arrays.asList(arr));
             }
         }
         else {
-            orgName = name;
+            originalName = name;
             this.name = name;
         }
     }
@@ -41,8 +41,8 @@ public class CName extends CExpression {
     }
 
     public boolean is(String s) {
-        if (orgName != null) {
-            return orgName.equals(s);
+        if (originalName != null) {
+            return originalName.equals(s);
         }
         return name.equals(s);
     }

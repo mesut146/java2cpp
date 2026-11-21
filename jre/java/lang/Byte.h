@@ -10,6 +10,11 @@ namespace lang{
 class Byte : public Number {
     char value_;
 public:
+    static constexpr char MAX_VALUE = 127;
+    static constexpr char MIN_VALUE = -128;
+    static constexpr int SIZE = 8;
+    static constexpr int BYTES = 1;
+
     explicit Byte(char v) : value_(v) {}
     char byteValue() override { return value_; }
     int intValue() override { return static_cast<int>(value_); }

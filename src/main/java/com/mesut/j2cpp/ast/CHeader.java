@@ -17,7 +17,7 @@ public class CHeader extends CNode {
     public String path;//header path e.g java/lang/String.h
     public Namespace ns;
     public CClass cc;//a class per header
-    public Set<Namespace> usings = new HashSet<>();
+    public Set<Namespace> usings = new java.util.LinkedHashSet<>();
     public IncludeList includes = new IncludeList();
     public ForwardDeclarator forwardDeclarator;
     //extra C++ emitted after the forward declarations (e.g. boxing helpers)

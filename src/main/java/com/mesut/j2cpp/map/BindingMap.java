@@ -10,6 +10,10 @@ import java.util.Map;
 public class BindingMap {
     public static Map<CType, ITypeBinding> map = new HashMap<>();
 
+    public static void reset() {
+        map.clear();
+    }
+
     public static void add(CType type, ITypeBinding binding) {
         if (!map.containsKey(type)) {
             map.put(type, binding);

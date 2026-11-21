@@ -58,12 +58,6 @@ public class CType extends CExpression {
         this.isTemplate = isTemplate;
     }
 
-    public static CType asPtr(CType type) {
-        CType p = type.copy();
-        p.setPointer(true);
-        return p;
-    }
-
 
     String trim(String str) {
         if (str.contains("<")) {

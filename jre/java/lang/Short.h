@@ -10,6 +10,11 @@ namespace lang{
 class Short : public Number {
     short value_;
 public:
+    static constexpr short MAX_VALUE = 32767;
+    static constexpr short MIN_VALUE = -32768;
+    static constexpr int SIZE = 16;
+    static constexpr int BYTES = 2;
+
     explicit Short(short v) : value_(v) {}
     short shortValue() override { return value_; }
     int intValue() override { return static_cast<int>(value_); }

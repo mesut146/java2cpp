@@ -14,6 +14,30 @@ std::vector<T> *from(std::initializer_list<T> values) {
     return new std::vector<T>(values);
 }
 
+//nested initializer lists: new T[][]{{...}, {...}}
+template <typename T>
+std::vector<std::vector<T> *> *from2(std::initializer_list<std::initializer_list<T>> values) {
+    auto out = new std::vector<std::vector<T> *>();
+    for (const auto &row : values) out->push_back(new std::vector<T>(row));
+    return out;
+}
+
+template <typename T>
+std::vector<std::vector<std::vector<T> *> *> *from3(
+        std::initializer_list<std::initializer_list<std::initializer_list<T>>> values) {
+    auto out = new std::vector<std::vector<std::vector<T> *> *>();
+    for (const auto &plane : values) out->push_back(from2<T>(plane));
+    return out;
+}
+
+template <typename T>
+std::vector<std::vector<std::vector<std::vector<T> *> *> *> *from4(
+        std::initializer_list<std::initializer_list<std::initializer_list<std::initializer_list<T>>>> values) {
+    auto out = new std::vector<std::vector<std::vector<std::vector<T> *> *> *>();
+    for (const auto &cube : values) out->push_back(from3<T>(cube));
+    return out;
+}
+
 //Set.of(...) -> std::unordered_set
 template <typename T>
 std::unordered_set<T> *fromSet(std::initializer_list<T> values) {

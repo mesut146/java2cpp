@@ -2,6 +2,12 @@
   "name": "java.lang.Integer",
   "target": "int",
   "include": "<string>,<algorithm>,j2cpp_arr.h",
+  "fields": {
+    "MAX_VALUE": "2147483647",
+    "MIN_VALUE": "(-2147483647 - 1)",
+    "SIZE": "32",
+    "BYTES": "4"
+  },
   "methods": [
     {
       "name": "Integer(java.lang.String)",

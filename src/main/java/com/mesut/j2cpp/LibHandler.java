@@ -30,6 +30,11 @@ public class LibHandler {
     public static boolean allMethods = true;
     public CHeader forwardHeader;
 
+    /** Start a fresh stub collector for a new conversion. */
+    public static void reset() {
+        instance = new LibHandler();
+    }
+
     public LibHandler() {
         forwardHeader = new CHeader("lib_common.h");
     }

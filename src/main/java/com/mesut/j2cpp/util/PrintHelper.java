@@ -2,7 +2,6 @@ package com.mesut.j2cpp.util;
 
 import com.mesut.j2cpp.ast.Namespace;
 import com.mesut.j2cpp.ast.Node;
-import com.mesut.j2cpp.cppast.stmt.CBlockStatement;
 
 import java.util.List;
 
@@ -17,15 +16,6 @@ public class PrintHelper {
             }
         }
         return sb.toString();
-    }
-
-    public static String strBody(Node body) {
-        if (body instanceof CBlockStatement) {
-            return body.toString();
-        }
-        else {
-            return "\n    " + body;
-        }
     }
 
     public static String using(Namespace ns) {

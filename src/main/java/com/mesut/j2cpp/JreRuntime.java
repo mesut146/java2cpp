@@ -14,6 +14,7 @@ public final class JreRuntime {
 
     private static final String[] FILES = {
             "implemented.txt",
+            "java/lang/Class.h",
             "java/lang/Object.h", "java/lang/Number.h", "java/lang/Integer.h",
             "java/lang/Boolean.h", "java/lang/Long.h", "java/lang/Double.h",
             "java/lang/Float.h", "java/lang/Short.h", "java/lang/Byte.h",
@@ -55,6 +56,27 @@ public final class JreRuntime {
         return "jre/" + binaryName.replace('.', '/') + ".h";
     }
 
+    //in mapper mode generated headers still inherit from java::lang::Object, and
+    //common.h includes it to define the boxing helpers; make sure the stub exists
+    //even when no converted source mentions Object explicitly
+    public static void ensureObjectHeader(Path destDir) throws IOException {
+        if (!Config.useMappers) return;
+        Path target = destDir.resolve("lib/java/lang/Object.h");
+        if (Files.exists(target)) return;
+        Files.createDirectories(target.getParent());
+        try (InputStream in = JreRuntime.class.getClassLoader()
+                .getResourceAsStream("jre/java/lang/Object.h")) {
+            if (in != null) {
+                Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return;
+            }
+        }
+        Path local = Path.of("jre", "java/lang/Object.h");
+        if (Files.isRegularFile(local)) {
+            Files.copy(local, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     public static void copyTo(Path destDir) throws IOException {
         if (Config.useMappers) return;
         Path target = destDir.resolve("jre");
@@ -80,9 +102,4 @@ public final class JreRuntime {
         }
     }
 
-    //used by LibHandler: map stub type names to JRE class names
-    public static String implementedName(com.mesut.j2cpp.ast.CType type) {
-        if (type == null || type.realName == null) return null;
-        return IMPLEMENTED.contains(type.realName) ? type.realName : null;
-    }
 }

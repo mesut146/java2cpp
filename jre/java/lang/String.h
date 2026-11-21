@@ -304,9 +304,5 @@ private:
     }
 };
 
-inline String* Object::toString() {
-    return new String(new std::string("java.lang.Object"));
-}
-
 }//namespace lang
 }//namespace java

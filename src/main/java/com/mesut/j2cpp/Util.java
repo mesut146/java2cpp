@@ -37,19 +37,13 @@ public class Util {
     public static void writeHeader(CHeader header, Path dir) throws IOException {
         Path path = Paths.get(dir.toString(), header.path);
         Files.createDirectories(path.getParent());
-        Files.write(path, header.toString().getBytes());
+        Files.write(path, header.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     public static String read(InputStream is) throws IOException {
-        StringBuilder sb = new StringBuilder();
-
-        byte[] buf = new byte[1024];
-        int count;
-
-        while ((count = is.read(buf)) != -1) {
-            sb.append(new String(buf, 0, count));
-        }
-        return sb.toString();
+        //readAllBytes keeps multi-byte UTF-8 sequences intact; decoding each
+        //1024-byte chunk separately can split a character
+        return new String(is.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
 

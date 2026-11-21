@@ -44,9 +44,6 @@ public class CMethod extends ModifierNode {
         this.type = type;
     }
 
-    public CHeader getHeader() {
-        return parent.header;
-    }
 
     public String toString() {
         getScope(template, body);

@@ -10,6 +10,12 @@ namespace lang{
 class Double : public Number {
     double value_;
 public:
+    static constexpr double MAX_VALUE = 1.7976931348623157e308;
+    static constexpr double MIN_VALUE = 4.9e-324;
+    static constexpr double POSITIVE_INFINITY = __builtin_inf();
+    static constexpr double NEGATIVE_INFINITY = -__builtin_inf();
+    static constexpr double NaN = __builtin_nan("");
+
     explicit Double(double v) : value_(v) {}
     double doubleValue() override { return value_; }
     int intValue() override { return static_cast<int>(value_); }

@@ -1,6 +1,5 @@
 package com.mesut.j2cpp;
 
-import com.mesut.j2cpp.ast.CClass;
 import com.mesut.j2cpp.ast.CType;
 import com.mesut.j2cpp.map.BindingMap;
 import com.mesut.j2cpp.util.PrintHelper;
@@ -68,20 +67,12 @@ public class IncludeList {
     }
 
     public void remove(IncludeStmt stmt) {
-        list.remove(stmt);
-    }
-
-    public void add(int i, IncludeStmt src) {
-        list.add(i, src);
-    }
-
-    public boolean has(CClass t) {
-        String s = Util.trimSuffix(t.getHeaderPath(), ".h");
-        for (IncludeStmt stmt : list) {
-            if (stmt.str.equals(s)) {
-                return true;
+        //remove the last occurrence so a re-added self header survives
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).equals(stmt)) {
+                list.remove(i);
+                return;
             }
         }
-        return false;
     }
 }

@@ -26,7 +26,6 @@ public class Filter {
     }
 
     public void addExcludeDir(String prefix) {
-        includeAll = false;
         excludeDirs.add(prefix);
     }
 
@@ -45,26 +44,29 @@ public class Filter {
     }
 
     public boolean checkPath(Path file) {
-        if (includeAll) {
-            return true;
-        }
         Path parent = file.getParent();
-        for (PackageName name : includeDirs) {
-            if (parent.endsWith(name.getString())) {
-                return true;
-            }
-        }
+        String clsName = Util.trimSuffix(srcDir.relativize(file).toString(), ".java");
+        //exclusions win regardless of includes
         for (String ex : excludeDirs) {
-            if (parent.endsWith(ex)) {
+            if (parent != null && parent.endsWith(ex)) {
                 return false;
             }
         }
-        String clsName = srcDir.relativize(file).toString();
-        //String clsName = Util.relative(file.getAbsolutePath(), srcDir);
-        clsName = Util.trimSuffix(clsName, ".java");
+        for (String cls : excludeClasses) {
+            if (clsName.endsWith(cls.replace(".", "/"))) {
+                return false;
+            }
+        }
+        if (includeDirs.isEmpty() && includeClasses.isEmpty()) {
+            return includeAll;
+        }
+        for (PackageName name : includeDirs) {
+            if (parent != null && parent.endsWith(name.getString())) {
+                return true;
+            }
+        }
         for (String cls : includeClasses) {
-            cls = cls.replace(".", "/");
-            if (clsName.endsWith(cls)) {
+            if (clsName.endsWith(cls.replace(".", "/"))) {
                 return true;
             }
         }

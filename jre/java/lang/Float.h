@@ -10,6 +10,12 @@ namespace lang{
 class Float : public Number {
     float value_;
 public:
+    static constexpr float MAX_VALUE = 3.402823466e+38F;
+    static constexpr float MIN_VALUE = 1.4e-45F;
+    static constexpr float POSITIVE_INFINITY = __builtin_inff();
+    static constexpr float NEGATIVE_INFINITY = -__builtin_inff();
+    static constexpr float NaN = __builtin_nanf("");
+
     explicit Float(float v) : value_(v) {}
     float floatValue() override { return value_; }
     int intValue() override { return static_cast<int>(value_); }

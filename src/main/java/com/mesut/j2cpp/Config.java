@@ -4,9 +4,12 @@ public class Config {
 
     public static boolean use_auto = true;
 
+    public static final boolean DEFAULT_USE_MAPPERS = false;
+
     //translate java runtime types to native c++ equivalents (std::vector, std::string, ...)
-    //when false, java types are kept and library stubs are generated instead
-    public static boolean useMappers = true;
+    //off by default: keep Java types and use the hand-written jre/ runtime instead;
+    //-mappers opts into native containers, -no-mappers is kept as a legacy alias
+    public static boolean useMappers = DEFAULT_USE_MAPPERS;
 
     public static boolean ns_type_nested = true;
     public static boolean ns_indent = false;

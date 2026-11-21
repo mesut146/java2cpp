@@ -5,7 +5,7 @@ import java.util.List;
 
 public class CMakeWriter {
 
-    static String version = "2.8.11";
+    static String version = "3.10";
     public String projectName;
     public List<Target> targets = new ArrayList<>();
     public String sourceDir;
@@ -36,6 +36,9 @@ public class CMakeWriter {
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("cmake_minimum_required(VERSION %s)\n\n", version));
         sb.append(String.format("project(%s)\n\n", projectName));
+        sb.append("set(CMAKE_CXX_STANDARD 17)\n");
+        sb.append("set(CMAKE_CXX_STANDARD_REQUIRED ON)\n");
+        sb.append("set(CMAKE_CXX_EXTENSIONS OFF)\n\n");
 
         for (Target target : targets) {
             sb.append("add_library(").append(target.name);

@@ -8,7 +8,7 @@ class String;
 class Object {
 public:
     virtual ~Object() = default;
-    virtual String* toString();
+    virtual String* toString() { return nullptr; }
     virtual bool equals(Object* o) { return this == o; }
     virtual int hashCode() { return static_cast<int>(reinterpret_cast<unsigned long>(this) & 0x7fffffffu); }
 };

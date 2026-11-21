@@ -37,3 +37,4 @@ java.util.Objects
 java.util.Optional
 java.util.Random
 java.util.UUID
+java.lang.Class

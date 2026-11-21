@@ -16,7 +16,11 @@ public class Stats extends ASTVisitor {
     Map<IMethodBinding, Integer> map = new TreeMap<>(get());
 
     Comparator<IMethodBinding> get() {
-        return Comparator.comparing(o -> o.getDeclaringClass().getBinaryName());
+        //the same declaring class has many methods; the name and parameter types
+        //must be part of the key or counts collapse into one entry
+        return Comparator.comparing((IMethodBinding o) -> o.getDeclaringClass().getBinaryName())
+                .thenComparing(IMethodBinding::getName)
+                .thenComparing(o -> Arrays.toString(o.getParameterTypes()));
     }
 
     String printType(ITypeBinding type) {
@@ -38,7 +42,7 @@ public class Stats extends ASTVisitor {
                     map(this::printType).
                     collect(Collectors.joining(", "));
             var clazz = printType(method.getDeclaringClass());
-            sb.append(String.format("%s.%s(%s) %s", clazz, method.getName(), params, map.get(method)));
+            sb.append(String.format("%s.%s(%s) %s", clazz, method.getName(), params, e.getValue()));
             sb.append("\n");
         }
         Files.writeString(file, sb);
@@ -48,10 +52,11 @@ public class Stats extends ASTVisitor {
     public boolean visit(MethodInvocation node) {
         if (node.getExpression() != null) {
             var bind = node.resolveMethodBinding();
-            if (!bind.getDeclaringClass().isFromSource()) {
+            if (bind != null && !bind.getDeclaringClass().isFromSource()) {
                 map.put(bind, map.getOrDefault(bind, 0) + 1);
             }
         }
-        return false;
+        //keep walking so calls used as arguments are counted too
+        return true;
     }
 }

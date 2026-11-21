@@ -62,8 +62,13 @@ java -jar target/java2cpp-1.0-jar-with-dependencies.jar \
 | `-out`, `-output` | Directory for generated files (required) |
 | `-cp`, `-classpath` | Classpath jar or source directory; may be repeated |
 | `-mapper <path>` | Additional mapper JSON; resolved relative to the working directory or `-src`; may be repeated |
+| `-include-class <fqn>` | Only convert the named class; may be repeated |
+| `-exclude-class <fqn>` | Skip the named class; may be repeated |
+| `-include-dir <pkg>` | Only convert sources under the package/directory; may be repeated |
+| `-exclude-dir <pkg>` | Skip sources under the package/directory; may be repeated |
 | `-stats` | Collect call statistics into `stats.txt` instead of converting |
-| `-no-mappers` | Disable mappers: keep Java types and generate library stubs instead |
+| `-no-mappers` | Keep Java types and use the `jre/` runtime (default; accepted for compatibility) |
+| `-mappers` | Opt into native C++ types (`std::string`, `std::vector`, ...) |
 | `-help`, `--help` | Print usage |
 
 Examples:
@@ -75,9 +80,13 @@ java -jar java2cpp.jar -src ./java -out ./cpp
 # with classpath jars and a custom mapper
 java -jar java2cpp.jar -src ./java -out ./cpp \
     -cp ./rt.jar -cp ./libs/foo.jar -mapper ./my-mapper.json
+
+# only regenerate two classes
+java -jar java2cpp.jar -src ./java -out ./cpp \
+    -include-class com.example.Foo -include-class com.example.Bar
 ```
 
-The source path must be an existing directory; missing required arguments print usage instead of failing with an exception.
+The source path must be an existing directory; missing required arguments print usage and exit with status `2`. Conversion failures exit with status `1` (setup/exception errors also print a stack trace), so the tool is safe to use from build scripts.
 
 ## Output layout
 
@@ -93,9 +102,9 @@ The source path must be an existing directory; missing required arguments print 
 
 ## Mappers
 
-A mapper is a small JSON file describing a Java class, its C++ target, and method rewrites. Bundled mappers live in `src/main/resources/cpp/`.
+A mapper is a small JSON file describing a Java class, its C++ target, and method rewrites. Bundled mappers live in `src/main/resources/cpp/` and are only used in `-mappers` mode.
 
-Enabled by default: `list`, `map`, `set`, `stack`, `string`, `arrays`, `Boolean`, `Integer`, `sys`, `math`, `primitives`, `double`, `float`, `long`, `short`, `stringbuilder`, `objects`, `optional`, `random`, `uuid`. These cover the common collection/String APIs plus `Math`, boxed primitives, `StringBuilder`, `Objects`, `Optional` (including `ofNullable`), `Random`, `UUID`, `Number` (boxed primitives), `String.split(regex, limit)` and extra `String.valueOf` overloads, `Arrays.copyOfRange`, console I/O (`System.out`/`System.err` print to real C++ streams), filesystem APIs (`File`, `Path`, `Paths`, `Files` → `<filesystem>`), stream types (`BufferedReader`, `FileReader`, `PrintWriter`, `Scanner`) with try-with-resources, and `Throwable`/`Exception` with working `getMessage`, `getCause`, `addSuppressed` and `printStackTrace` (concrete class name and demangled native stack frames). Thrown exceptions are temporaries; other objects are not freed (no GC). Mappers may also supply constant field values (e.g. `Math.PI`, `System.out`).
+`-mappers` enables them all: `list`, `map`, `set`, `stack`, `string`, `arrays`, `Boolean`, `Integer`, `sys`, `math`, `primitives`, `double`, `float`, `long`, `short`, `stringbuilder`, `objects`, `optional`, `random`, `uuid`, `class`.
 
 Example mapper:
 
@@ -143,7 +152,7 @@ converter.convert();
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `useMappers` | `true` | Map Java runtime types to native C++ equivalents; `false` keeps Java types and stub headers |
+| `useMappers` | `false` | Keep Java types and use the `jre/` runtime; `true` maps them to native C++ equivalents |
 | `writeLibHeader` | `true` | Generate header stubs for classpath classes |
 | `common_forwards` / `include_common_forwards` | `true` | Generate and include `common.h` |
 | `separateInclude` | `false` | Put headers in an `include/` subdirectory |
@@ -178,7 +187,7 @@ Tests under `src/test/java` exercise the CLI, helpers and sample conversions. `C
 
 ## Runtime support
 
-Mappers are the default: Java runtime types become native C++ equivalents and `LibHandler` generates stub headers under `lib/` for anything unmapped, including `lib/lib_common.h` (referenced by the generated `common.h`). Use `-no-mappers` (or `Config.useMappers = false`) to keep Java types and target that stub-based workflow; generated sources still compile with `g++`. Stub methods are emitted header-only with default bodies. A growing hand-written runtime under `jre/` replaces generated stubs in `-no-mappers` mode: currently `Object`, `String`, `StringBuilder`, boxed primitives (`Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Character`, `Boolean`), `Math`, `System`/`PrintStream`, `List`/`ArrayList`, `Set`/`HashSet`, `Map`/`HashMap`, `Arrays`, `Objects`, `Optional`, `Random`, `UUID`, `File`, `Path`/`Paths`/`Files` and the common exception hierarchy have real C++ implementations. Classes listed in `jre/implemented.txt` skip stub generation and are included from `<out>/jre`; the rest remain compile-only stubs. `JreRuntimeTest` verifies that a converted program's output matches the real JVM.
+JRE/runtime mode is the default: Java runtime types are kept and the hand-written runtime under `jre/` implements them, while `LibHandler` generates stub headers under `lib/` for classpath types that are not implemented (including `lib/lib_common.h`, referenced by the generated `common.h`). Use `-mappers` (or `Config.useMappers = true`) to map Java runtime types to native C++ equivalents instead; generated sources compile with `g++` in either mode. Stub methods are emitted header-only with default bodies. A growing hand-written runtime under `jre/` replaces generated stubs in `-no-mappers` mode: currently `Object`, `String`, `StringBuilder`, boxed primitives (`Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Character`, `Boolean`), `Math`, `System`/`PrintStream`, `List`/`ArrayList`, `Set`/`HashSet`, `Map`/`HashMap`, `Arrays`, `Objects`, `Optional`, `Random`, `UUID`, `File`, `Path`/`Paths`/`Files` and the common exception hierarchy have real C++ implementations. Classes listed in `jre/implemented.txt` skip stub generation and are included from `<out>/jre`; the rest remain compile-only stubs. `JreRuntimeTest` verifies that a converted program's output matches the real JVM.
 
 - `cppRt/j2cpp_*.h` — domain-specific runtime helpers; add `cppRt/` to your include path:
 

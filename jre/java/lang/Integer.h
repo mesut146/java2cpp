@@ -12,6 +12,11 @@ namespace lang{
 class Integer : public Number {
     int value_;
 public:
+    static constexpr int MAX_VALUE = 2147483647;
+    static constexpr int MIN_VALUE = -2147483647 - 1;
+    static constexpr int SIZE = 32;
+    static constexpr int BYTES = 4;
+
     explicit Integer(int v) : value_(v) {}
     explicit Integer(std::string* s) : value_(s ? std::atoi(s->c_str()) : 0) {}
 
