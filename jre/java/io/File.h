@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 #include "jre/java/lang/Object.h"
@@ -17,6 +18,35 @@ public:
 
     bool exists() { return std::filesystem::exists(path_); }
     bool isDirectory() { return std::filesystem::is_directory(path_); }
+    bool isFile() { return std::filesystem::is_regular_file(path_); }
+    long length() {
+        std::error_code ec;
+        auto size = std::filesystem::file_size(path_, ec);
+        return ec ? 0 : static_cast<long>(size);
+    }
+    bool createNewFile() {
+        std::error_code ec;
+        if (std::filesystem::exists(path_, ec)) return false;
+        std::ofstream out(path_);
+        return static_cast<bool>(out);
+    }
+    bool mkdir() {
+        std::error_code ec;
+        return std::filesystem::create_directory(path_, ec);
+    }
+    bool mkdirs() {
+        std::error_code ec;
+        std::filesystem::create_directories(path_, ec);
+        return std::filesystem::is_directory(path_, ec);
+    }
+    java::lang::String* getPath() {
+        return new java::lang::String(new std::string(path_.string()));
+    }
+    java::lang::String* getAbsolutePath() {
+        std::error_code ec;
+        return new java::lang::String(new std::string(std::filesystem::absolute(path_, ec).string()));
+    }
+    File* getAbsoluteFile() { return new File(getAbsolutePath()); }
     java::lang::String* getName() {
         return new java::lang::String(new std::string(path_.filename().string()));
     }

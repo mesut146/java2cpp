@@ -76,5 +76,14 @@ public:
     void clear() override { values_.clear(); }
 };
 
+template <typename E>
+List<E>* List<E>::subList(int from, int to) {
+    ArrayList<E>* result = new ArrayList<E>();
+    if (from < 0) from = 0;
+    if (to > size()) to = size();
+    for (int i = from; i < to; ++i) result->add(get(i));
+    return result;
+}
+
 }//namespace util
 }//namespace java

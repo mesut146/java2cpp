@@ -2,16 +2,20 @@
 
 #include <string>
 #include "jre/java/lang/Object.h"
+#include "jre/java/lang/Comparable.h"
 #include "jre/java/lang/String.h"
 
 namespace java{
 namespace lang{
 
-class Boolean : public Object {
+class Boolean : public Object, public Comparable<Boolean*> {
     bool value_;
 public:
+    static constexpr bool TRUE = true;
+    static constexpr bool FALSE = false;
+
     explicit Boolean(bool v) : value_(v) {}
-    explicit Boolean(std::string* s) : value_(s && *s == "true") {}
+    explicit Boolean(String* s) : value_(parseBoolean(s)) {}
 
     bool booleanValue() { return value_; }
     String* toString() override { return new String(new std::string(value_ ? "true" : "false")); }
@@ -20,10 +24,21 @@ public:
         return other && other->value_ == value_;
     }
     int hashCode() override { return value_ ? 1231 : 1237; }
+    int compareTo(Boolean* other) override { return compare(value_, other && other->value_); }
 
     static Boolean* valueOf(bool v) { return new Boolean(v); }
-    static bool parseBoolean(std::string* s) { return s && *s == "true"; }
-    static std::string* toString(bool v) { return new std::string(v ? "true" : "false"); }
+    static Boolean* valueOf(String* s) { return new Boolean(parseBoolean(s)); }
+    static bool parseBoolean(String* s) {
+        return s && *s->utf8() == "true";
+    }
+    static String* toString(bool v) {
+        return new String(new std::string(v ? "true" : "false"));
+    }
+    static int compare(bool a, bool b) { return a == b ? 0 : (a ? 1 : -1); }
+    static bool logicalAnd(bool a, bool b) { return a && b; }
+    static bool logicalOr(bool a, bool b) { return a || b; }
+    static bool logicalXor(bool a, bool b) { return a != b; }
+    static int hashCode(bool v) { return v ? 1231 : 1237; }
 };
 
 }//namespace lang

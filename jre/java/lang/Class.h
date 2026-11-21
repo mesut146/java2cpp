@@ -4,20 +4,21 @@
 #include <string>
 #include <unordered_map>
 #include "jre/java/lang/Object.h"
+#include "jre/java/lang/String.h"
 
-namespace java {
-namespace lang {
+namespace java{
+namespace lang{
 
-// Minimal Class object: class literals and Class.forName keep the Java binary
-// name. Reflection is not implemented, but identity and getName work.
+//Minimal Class object: class literals, getClass() and Class.forName keep the
+//Java binary name. Full reflection (fields/methods/constructors) is not
+//implemented.
 template <typename T>
 class Class : public Object {
-public:
     std::string name_;
 
+public:
     explicit Class(const std::string& name) : name_(name) {}
 
-    //Java class literals are canonical: the same name must yield the same object
     static Class<T>* forName(const std::string& name) {
         static std::unordered_map<std::string, Class<T>*> cache;
         auto it = cache.find(name);
@@ -26,20 +27,51 @@ public:
         cache[name] = created;
         return created;
     }
-
-    std::string getName() const {
-        return name_;
+    static Class<T>* forName(String* name) {
+        return forName(name ? *name->utf8() : std::string());
     }
 
+    String* getName() {
+        return new String(new std::string(name_));
+    }
+    String* getTypeName() { return getName(); }
+    String* getCanonicalName() { return getName(); }
+    String* getSimpleName() {
+        size_t pos = name_.find_last_of(".$");
+        return new String(new std::string(pos == std::string::npos ? name_ : name_.substr(pos + 1)));
+    }
+
+    //not real reflection; enough nearby API to compile and compare
+    bool isInstance(Object* o) {
+        return o && std::string(o->j2cppClassName()) == name_;
+    }
+    bool isAssignableFrom(Class<T>* other) {
+        return other && other->name_ == name_;
+    }
+    bool isInterface() { return false; }
+    bool isEnum() { return false; }
+    bool isArray() { return false; }
+    bool isPrimitive() { return false; }
+    bool isAnnotation() { return false; }
+    bool isSynthetic() { return false; }
+
+    String* toString() override {
+        return new String(new std::string("class " + name_));
+    }
     bool equals(Object* o) override {
         Class<T>* other = dynamic_cast<Class<T>*>(o);
         return other != nullptr && other->name_ == name_;
     }
-
     int hashCode() override {
         return static_cast<int>(std::hash<std::string>{}(name_) & 0x7fffffffu);
     }
 };
+
+//java.lang.Object.getClass(): the dynamic class name comes from a virtual hook
+//that generated classes override.
+inline Class<Object*>* Object::getClass() {
+    return Class<Object*>::forName(std::string(j2cppClassName()));
+}
 
 }//namespace lang
 }//namespace java

@@ -20,6 +20,7 @@ public final class JreRuntime {
             "java/lang/Float.h", "java/lang/Short.h", "java/lang/Byte.h",
             "java/lang/Character.h", "java/lang/String.h", "java/lang/StringBuilder.h",
             "java/lang/StringBuffer.h", "java/lang/Math.h", "java/lang/System.h",
+            "java/lang/Comparable.h", "java/lang/Iterable.h",
             "java/lang/Throwable.h", "java/lang/Exception.h",
             "java/lang/RuntimeException.h", "java/lang/IllegalArgumentException.h",
             "java/lang/IllegalStateException.h", "java/lang/Error.h",
@@ -28,6 +29,18 @@ public final class JreRuntime {
             "java/util/Collection.h", "java/util/List.h", "java/util/ArrayList.h", "java/util/Iterator.h", "java/util/Set.h",
             "java/util/HashSet.h", "java/util/Map.h", "java/util/HashMap.h",
             "java/util/Arrays.h", "java/util/Objects.h", "java/util/Optional.h",
+            "java/util/Comparator.h", "java/util/Collections.h",
+            "java/util/function/Consumer.h", "java/util/function/BiConsumer.h",
+            "java/util/function/Function.h", "java/util/function/BiFunction.h",
+            "java/util/function/Predicate.h", "java/util/function/BiPredicate.h",
+            "java/util/function/Supplier.h", "java/util/function/UnaryOperator.h",
+            "java/util/function/BinaryOperator.h",
+            "java/util/function/IntConsumer.h", "java/util/function/IntSupplier.h",
+            "java/util/function/IntPredicate.h", "java/util/function/IntFunction.h",
+            "java/util/function/IntUnaryOperator.h", "java/util/function/IntBinaryOperator.h",
+            "java/util/function/ToIntFunction.h", "java/util/function/ToLongFunction.h",
+            "java/util/function/ToDoubleFunction.h", "java/util/function/LongUnaryOperator.h",
+            "java/util/function/DoubleUnaryOperator.h",
             "java/util/Random.h", "java/util/UUID.h"
     };
 
@@ -49,11 +62,15 @@ public final class JreRuntime {
     }
 
     public static boolean isImplemented(String binaryName) {
-        return !Config.useMappers && binaryName != null && IMPLEMENTED.contains(binaryName);
+        if (Config.useMappers || binaryName == null) return false;
+        //JDT reports nested binaries with '$', while CType.realName uses '.'
+        return IMPLEMENTED.contains(binaryName.replace('$', '.'));
     }
 
     public static String headerPath(String binaryName) {
-        return "jre/" + binaryName.replace('.', '/') + ".h";
+        String key = binaryName.replace('$', '.');
+        if (key.equals("java.util.Map.Entry")) return "jre/java/util/Map.h";
+        return "jre/" + key.replace('.', '/') + ".h";
     }
 
     //in mapper mode generated headers still inherit from java::lang::Object, and

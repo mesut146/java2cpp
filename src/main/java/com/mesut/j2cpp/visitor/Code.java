@@ -41,7 +41,12 @@ public class Code {
         if (b.getName().equals("void")) return "void";
         if (b.isTypeVariable()) {
             if (!Config.useMappers) {
-                return TypeHelper.getObjectType().toString();
+                //a class type parameter stays a template parameter; only a
+                //method type parameter is erased (JRE methods are not templated)
+                if (b.getDeclaringMethod() != null) {
+                    return TypeHelper.getObjectType().toString();
+                }
+                return b.getName();
             }
             if (b.getDeclaringMethod() == null
                     || (TypeVisitor.keepTypeVars && TypeVisitor.activeTypeVars.contains(b.getName()))) {

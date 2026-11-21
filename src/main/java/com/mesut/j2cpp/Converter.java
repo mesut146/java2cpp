@@ -215,6 +215,63 @@ public class Converter {
         ClassMap.sourceMap.mainClass = cc;
     }
 
+    //common.h needs a polymorphic box for values placed in Object-typed slots.
+    //In mapper mode values are already C++ primitives/strings, so the minimal
+    //holder is enough; in JRE mode the box must print and compare like Java.
+    private static String boxingSupport() {
+        String base = "//implicit Java boxing for Object-typed positions\n"
+                + "namespace j2cpp {\n";
+        String unbox = "template <typename T> T unbox(java::lang::Object *o) {\n"
+                + "    Box<T> *b = dynamic_cast<Box<T> *>(o);\n"
+                + "    return b ? b->value : T();\n"
+                + "}\n"
+                + "template <typename T> java::lang::Object *boxArg(T value) {\n"
+                + "    return new Box<T>(value);\n"
+                + "}\n"
+                + "inline java::lang::Object *boxArg(java::lang::Object *o) { return o; }\n"
+                + "inline java::lang::Object *boxArg(decltype(nullptr)) { return nullptr; }\n"
+                + "}\n";
+        if (Config.useMappers) {
+            return base
+                    + "template <typename T> class Box : public java::lang::Object {\n"
+                    + "public:\n"
+                    + "    T value;\n"
+                    + "    explicit Box(T v) : value(v) {}\n"
+                    + "};\n"
+                    + unbox;
+        }
+        return base
+                + "inline std::string boxText(java::lang::String *s) { return s ? *s->utf8() : std::string(\"null\"); }\n"
+                + "inline std::string boxText(std::string *s) { return s ? *s : std::string(\"null\"); }\n"
+                + "inline std::string boxText(const char *s) { return s ? std::string(s) : std::string(\"null\"); }\n"
+                + "inline std::string boxText(bool b) { return b ? \"true\" : \"false\"; }\n"
+                + "inline std::string boxText(char c) { return std::string(1, c); }\n"
+                + "inline std::string boxText(wchar_t c) { return std::string(1, static_cast<char>(c)); }\n"
+                + "inline std::string boxText(float v) { return *java::lang::String::valueOf(v)->utf8(); }\n"
+                + "inline std::string boxText(double v) { return *java::lang::String::valueOf(v)->utf8(); }\n"
+                + "inline std::string boxText(java::lang::Object *o) { return o ? *o->toString()->utf8() : std::string(\"null\"); }\n"
+                + "template <typename T> std::string boxText(T *p) { return p ? *p->toString()->utf8() : std::string(\"null\"); }\n"
+                + "template <typename T> std::string boxText(T v) { return std::to_string(v); }\n"
+                + "inline bool boxEquals(java::lang::Object *a, java::lang::Object *b) { return a == b || (a && b && a->equals(b)); }\n"
+                + "inline bool boxEquals(java::lang::String *a, java::lang::String *b) { return a == b || (a && b && a->equals(b)); }\n"
+                + "template <typename T> bool boxEquals(T a, T b) { return a == b; }\n"
+                + "template <typename T> bool boxEquals(T *a, T *b) { return a == b || (a && b && a->equals(b)); }\n"
+                + "template <typename T> class Box : public java::lang::Object {\n"
+                + "public:\n"
+                + "    T value;\n"
+                + "    explicit Box(T v) : value(v) {}\n"
+                + "    java::lang::String *toString() override {\n"
+                + "        return new java::lang::String(new std::string(boxText(value)));\n"
+                + "    }\n"
+                + "    bool equals(java::lang::Object *o) override {\n"
+                + "        Box<T> *b = dynamic_cast<Box<T> *>(o);\n"
+                + "        return b && boxEquals(value, b->value);\n"
+                + "    }\n"
+                + "    int hashCode() override { return static_cast<int>(reinterpret_cast<unsigned long>(this) & 0x7fffffff); }\n"
+                + "};\n"
+                + unbox;
+    }
+
     void writeForwards() throws IOException {
         if (Config.common_forwards) {
             //every converted source class gets a forward declaration, grouped by
@@ -245,26 +302,13 @@ public class Converter {
                     forwardHeader.includes.add(JreRuntime.isImplemented("java.lang.Object")
                             ? JreRuntime.headerPath("java.lang.Object")
                             : "lib/java/lang/Object.h");
+                    if (!Config.useMappers) {
+                        //the JRE String has real toString()/utf8() support for boxed values
+                        forwardHeader.includes.add(JreRuntime.headerPath("java.lang.String"));
+                    }
                     //mapped boxed types are primitives in C++, so Object-typed
                     //positions need a real polymorphic holder for the value
-                    forwardHeader.extra =
-                            "//implicit Java boxing for Object-typed positions\n"
-                            + "namespace j2cpp {\n"
-                            + "template <typename T> class Box : public java::lang::Object {\n"
-                            + "public:\n"
-                            + "    T value;\n"
-                            + "    explicit Box(T v) : value(v) {}\n"
-                            + "};\n"
-                            + "template <typename T> T unbox(java::lang::Object *o) {\n"
-                            + "    Box<T> *b = dynamic_cast<Box<T> *>(o);\n"
-                            + "    return b ? b->value : T();\n"
-                            + "}\n"
-                            + "template <typename T> java::lang::Object *boxArg(T value) {\n"
-                            + "    return new Box<T>(value);\n"
-                            + "}\n"
-                            + "inline java::lang::Object *boxArg(java::lang::Object *o) { return o; }\n"
-                            + "inline java::lang::Object *boxArg(decltype(nullptr)) { return nullptr; }\n"
-                            + "}\n";
+                    forwardHeader.extra = boxingSupport();
                 }
             }
             System.out.println("wrote " + forwardHeader.getInclude());

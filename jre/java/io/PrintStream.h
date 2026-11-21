@@ -41,6 +41,20 @@ public:
     void println(std::vector<wchar_t>* v) { print(v); println(); }
     void println(java::lang::String* v) { print(v); println(); }
     void println(java::lang::Object* v) { print(v); println(); }
+    PrintStream* printf(java::lang::String* format, std::vector<java::lang::Object*>* args) {
+        if (format) {
+            java::lang::String* text = java::lang::String::format(format, args);
+            if (text) out_ << *text->utf8();
+        }
+        return this;
+    }
+    PrintStream* printf(java::lang::String* format) {
+        if (format) out_ << *format->utf8();
+        return this;
+    }
+    PrintStream* format(java::lang::String* format, std::vector<java::lang::Object*>* args) {
+        return printf(format, args);
+    }
 };
 
 }//namespace io

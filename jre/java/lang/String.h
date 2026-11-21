@@ -1,13 +1,15 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cwctype>
+#include <regex>
 #include <string>
 #include <vector>
-#include "common.h"
 #include "lib/java/io/Serializable.h"
-#include "lib/java/lang/Comparable.h"
+#include "jre/java/lang/Comparable.h"
 #include "lib/java/lang/CharSequence.h"
 #include "lib/java/lang/constant/Constable.h"
 #include "lib/java/lang/constant/ConstantDesc.h"
@@ -120,7 +122,7 @@ public:
         for (char16_t c : value_) h = 31u * h + static_cast<uint16_t>(c);
         return static_cast<int32_t>(h);
     }
-    int compareTo(String* other) {
+    int compareTo(String* other) override {
         if (!other) return 1;
         size_t n = std::min(value_.size(), other->value_.size());
         for (size_t i = 0; i < n; ++i) {
@@ -138,6 +140,17 @@ public:
             if (a[i] != b[i]) return static_cast<int>(a[i]) - static_cast<int>(b[i]);
         }
         return static_cast<int>(a.size()) - static_cast<int>(b.size());
+    }
+
+    String* repeat(int count) {
+        if (count <= 0) return new String();
+        std::u16string out;
+        for (int i = 0; i < count; ++i) out += value_;
+        return fromUnits(out);
+    }
+    std::vector<char>* getBytes() {
+        std::string bytes = *utf8();
+        return new std::vector<char>(bytes.begin(), bytes.end());
     }
 
     String* substring(int begin) { return substring(begin, static_cast<int>(value_.size())); }
@@ -205,24 +218,90 @@ public:
         }
         return fromUnits(out);
     }
-    std::vector<String*>* split(String* sep, int limit) {
+    bool matches(String* regex) {
+        if (!regex) return false;
+        try {
+            return std::regex_match(*utf8(), std::regex(*regex->utf8()));
+        }
+        catch (const std::regex_error&) {
+            return false;
+        }
+    }
+    String* replaceAll(String* regex, String* replacement) {
+        if (!regex) return this;
+        try {
+            std::string result = std::regex_replace(*utf8(), std::regex(*regex->utf8()),
+                    replacement ? *replacement->utf8() : std::string());
+            return new String(new std::string(result));
+        }
+        catch (const std::regex_error&) {
+            return this;
+        }
+    }
+    String* replaceFirst(String* regex, String* replacement) {
+        if (!regex) return this;
+        try {
+            std::string result = std::regex_replace(*utf8(), std::regex(*regex->utf8()),
+                    replacement ? *replacement->utf8() : std::string(),
+                    std::regex_constants::format_first_only);
+            return new String(new std::string(result));
+        }
+        catch (const std::regex_error&) {
+            return this;
+        }
+    }
+    //Java's String.split interprets its argument as a regular expression
+    std::vector<String*>* splitByRegex(String* regex) { return splitByRegex(regex, 0); }
+
+    //limit > 0 keeps at most that many fields, limit < 0 keeps trailing empties,
+    //limit == 0 drops them (the String.split contract)
+    std::vector<String*>* splitByRegex(String* regex, int limit) {
         auto* result = new std::vector<String*>();
-        if (!sep || sep->value_.empty()) { result->push_back(this); return result; }
-        size_t start = 0;
-        while (true) {
-            size_t pos = (limit > 0 && result->size() == static_cast<size_t>(limit) - 1)
-                    ? std::u16string::npos : value_.find(sep->value_, start);
-            if (pos == std::u16string::npos) {
-                std::u16string last = value_.substr(start);
-                if (limit != 0 || !last.empty() || result->empty()) result->push_back(fromUnits(last));
-                break;
+        if (!regex) { result->push_back(this); return result; }
+        std::string text = *utf8();
+        std::string pattern = *regex->utf8();
+        if (pattern.empty()) {
+            for (size_t i = 0; i < text.size(); ++i) {
+                if (limit > 0 && static_cast<int>(result->size()) == limit - 1) {
+                    result->push_back(new String(new std::string(text.substr(i))));
+                    return result;
+                }
+                result->push_back(new String(new std::string(1, text[i])));
             }
-            result->push_back(fromUnits(value_.substr(start, pos - start)));
-            start = pos + sep->value_.size();
+            return result;
+        }
+        try {
+            std::regex re(pattern);
+            std::string rest = text;
+            std::smatch match;
+            while (std::regex_search(rest, match, re)) {
+                if (limit > 0 && static_cast<int>(result->size()) == limit - 1) break;
+                if (match.length() == 0 && match.position() == 0) {
+                    if (rest.empty()) break;
+                    result->push_back(new String(new std::string(1, rest[0])));
+                    rest = rest.substr(1);
+                    continue;
+                }
+                result->push_back(new String(new std::string(match.prefix().first,
+                        match.prefix().second)));
+                rest = match.suffix().str();
+            }
+            result->push_back(new String(new std::string(rest)));
+        }
+        catch (const std::regex_error&) {
+            result->push_back(this);
+            return result;
+        }
+        if (limit == 0) {
+            while (result->size() > 1 && result->back()->isEmpty()) result->pop_back();
         }
         return result;
     }
-    std::vector<String*>* split(String* sep) { return split(sep, 0); }
+
+    std::vector<String*>* split(String* regex) { return splitByRegex(regex); }
+    std::vector<String*>* split(String* regex, int limit) {
+        return splitByRegex(regex, limit);
+    }
 
     String* trim() {
         size_t b = 0, e = value_.size();
@@ -256,9 +335,34 @@ public:
         return fromUnits(out);
     }
 
+    //List/Set/array overloads: the container only needs size() and operator[],
+    //which both java::util::List and std::vector provide
+    template <typename Container>
+    static String* join(String* delim, Container* parts) {
+        std::u16string out;
+        bool first = true;
+        int n = parts ? static_cast<int>(parts->size()) : 0;
+        for (int i = 0; i < n; ++i) {
+            if (!first && delim) out += delim->value_;
+            first = false;
+            String* s = (*parts)[i];
+            if (s) out += s->value_;
+        }
+        return fromUnits(out);
+    }
+
     static String* valueOf(int v) { return new String(new std::string(std::to_string(v))); }
     static String* valueOf(long v) { return new String(new std::string(std::to_string(v))); }
+    static String* valueOf(long long v) { return new String(new std::string(std::to_string(v))); }
+    static String* valueOf(unsigned int v) { return new String(new std::string(std::to_string(v))); }
+    static String* valueOf(unsigned long v) { return new String(new std::string(std::to_string(v))); }
+    static String* valueOf(unsigned long long v) { return new String(new std::string(std::to_string(v))); }
     static String* valueOf(bool b) { return new String(new std::string(b ? "true" : "false")); }
+    static String* valueOf(float v) { return new String(new std::string(doubleText(v))); }
+    static String* valueOf(double v) { return new String(new std::string(doubleText(v))); }
+    static String* valueOf(char c) {
+        return fromUnits(std::u16string(1, static_cast<char16_t>(static_cast<unsigned char>(c))));
+    }
     static String* valueOf(wchar_t c) {
         std::u16string s;
         uint32_t cp = static_cast<uint32_t>(c);
@@ -292,6 +396,17 @@ public:
     }
 
 private:
+    //shortest round-trip representation, matching Java for the common cases
+    static std::string doubleText(double v) {
+        if (std::isnan(v)) return "NaN";
+        if (std::isinf(v)) return v < 0 ? "-Infinity" : "Infinity";
+        char buf[64];
+        auto res = std::to_chars(buf, buf + sizeof(buf), v);
+        if (res.ec != std::errc()) return std::to_string(v);
+        std::string s(buf, res.ptr);
+        if (s.find_first_of(".eE") == std::string::npos) s += ".0";
+        return s;
+    }
     static std::u16string lower(const std::u16string& s) {
         std::u16string out = s;
         for (char16_t& c : out) if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + 32);

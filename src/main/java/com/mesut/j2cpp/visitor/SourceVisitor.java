@@ -1137,8 +1137,9 @@ public class SourceVisitor extends ASTVisitor {
             //JRE mode: the hand-written java.lang.Class template
             includes.add(JreRuntime.headerPath("java.lang.Class"));
         }
-        //Class.forName expects a type name; use the Java qualified name
-        String name = type == null ? node.getType().toString() : type.getQualifiedName();
+        //reflect on the binary name so nested classes match getClass().getName()
+        String name = type == null ? node.getType().toString()
+                : (type.getBinaryName() != null ? type.getBinaryName() : type.getQualifiedName());
         //the runtime Class is a template; raw uses still need the erased arg
         write("%s<java::lang::Object*>::forName(\"%s\")", cls, name);
         return false;
@@ -1598,7 +1599,7 @@ public class SourceVisitor extends ASTVisitor {
         if (!elemPrimitive) return raw;
         String wrapper = wrapperName(target.getName());
         if (wrapper != null) {
-            includes.add("lib/java/lang/" + wrapper + ".h");
+            includes.add(wrapperHeader(wrapper));
             return "new java::lang::" + wrapper + "(" + raw + ")";
         }
         return raw;
@@ -2034,17 +2035,10 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
-    //a bare {..} initializer would be a std::initializer_list, not a vector
+    //a bare {..} initializer would be a std::initializer_list, not a vector,
+    //so ArrayInitializer itself wraps the braced list; this just forwards
     private void emitInitializer(Expression init, ITypeBinding target) {
-        if (Config.useMappers && init instanceof ArrayInitializer) {
-            includes.add("j2cpp_arr.h");
-            write("arrays::from(");
-            init.accept(this);
-            write(")");
-        }
-        else {
-            writeValue(init, target);
-        }
+        writeValue(init, target);
     }
 
     @Override
@@ -2155,8 +2149,13 @@ public class SourceVisitor extends ASTVisitor {
         boolean voidBody = sam.getReturnType().getName().equals("void");
         needsFallbackReturn = false;
         if (node.getBody() instanceof Expression) {
-            if (!voidBody) write("return ");
-            node.getBody().accept(this);
+            if (voidBody) {
+                ((Expression) node.getBody()).accept(this);
+            }
+            else {
+                write("return ");
+                writeValue((Expression) node.getBody(), sam.getReturnType());
+            }
             write(";");
         }
         else {
@@ -2172,7 +2171,7 @@ public class SourceVisitor extends ASTVisitor {
         anonCaptures.clear();
 
         String ns = cu.getPackage() == null ? "" : cu.getPackage().getName().toString().replace(".", "::");
-        String ifaceType = code.str(iface);
+        String ifaceType = functionalInterfaceType(iface);
         String parentType = code.str(this.binding);
         StringBuilder decl = new StringBuilder();
         if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
@@ -2236,6 +2235,30 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
+    //a lambda's target type can be a wildcard parameterization such as
+    //Comparator<? super String>; the generated struct must name the concrete
+    //type (Comparator<String*>) or its method will not override the pure virtual
+    private String functionalInterfaceType(ITypeBinding iface) {
+        if (iface == null) return "auto";
+        CType raw = TypeVisitor.fromBinding(iface.getErasure());
+        String base = raw.toString();
+        int genericStart = base.indexOf('<');
+        if (genericStart >= 0) base = base.substring(0, genericStart);
+        ITypeBinding[] args = iface.getTypeArguments();
+        if (args.length == 0) return base;
+        StringBuilder out = new StringBuilder(base).append('<');
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) out.append(", ");
+            ITypeBinding arg = args[i];
+            if (arg.isWildcardType() && arg.getBound() != null && !arg.getBound().isTypeVariable()) {
+                arg = arg.getBound();
+            }
+            out.append(code.ptr(arg));
+        }
+        out.append('>');
+        return out.toString();
+    }
+
     private List<IVariableBinding> collectLambdaCaptures(LambdaExpression node) {
         Set<IVariableBinding> declared = new HashSet<>();
         for (Object p : node.parameters()) {
@@ -2277,10 +2300,11 @@ public class SourceVisitor extends ASTVisitor {
         boolean direct = emitThrowTemporary;
         emitThrowTemporary = false;//nested new expressions are unaffected
         ITypeBinding binding = node.getType().resolveBinding();
+        ITypeBinding[] ctorParams = ctorParamTypes(node);
         if (binding == null) {
             Logger.logBinding(this.binding, node.toString());
             write(direct ? "%s(" : "new %s(", node.getType());
-            args(node.arguments());
+            args(node.arguments(), ctorParams);
             write(")");
             return false;
         }
@@ -2322,12 +2346,12 @@ public class SourceVisitor extends ASTVisitor {
                     writeEnclosingInstance(node);
                 }
                 if ((!lc.captures.isEmpty() || lc.needsParent) && !node.arguments().isEmpty()) write(", ");
-                args(node.arguments());
+                args(node.arguments(), ctorParams);
                 write(")");
                 return false;
             }
             write(direct ? "%s(" : "new %s(", node.getType().resolveBinding());
-            args(node.arguments());
+            args(node.arguments(), ctorParams);
             if (inner) {
                 if (!node.arguments().isEmpty()) write(", ");
                 writeEnclosingInstance(node);
@@ -2403,7 +2427,7 @@ public class SourceVisitor extends ASTVisitor {
                 write("this");
             }
             if ((!captures.isEmpty() || needsParent) && !node.arguments().isEmpty()) write(", ");
-            args(node.arguments());
+            args(node.arguments(), ctorParams);
             write(")");
         }
         return false;
@@ -2480,6 +2504,13 @@ public class SourceVisitor extends ASTVisitor {
 
     void args(List<Expression> list) {
         args(list, null);
+    }
+
+    //JRE mode supplies real wrapper classes; mapper mode may only have a stub
+    private static String wrapperHeader(String wrapper) {
+        return JreRuntime.isImplemented("java.lang." + wrapper)
+                ? JreRuntime.headerPath("java.lang." + wrapper)
+                : "lib/java/lang/" + wrapper + ".h";
     }
 
     private static String wrapperName(String primitive) {
@@ -2560,8 +2591,17 @@ public class SourceVisitor extends ASTVisitor {
         ITypeBinding exprType = e.resolveTypeBinding();
         if (exprType != null && exprType.isPrimitive()
                 && "java.lang.Object".equals(target.getQualifiedName())) {
-            //a primitive assigned to Object needs a polymorphic holder; wrapper
-            //stubs have no constructors, so use the generated box in both modes
+            //a primitive assigned to Object must box to its real Java wrapper,
+            //otherwise Object.equals/containsValue see a different type
+            String wrapper = wrapperName(exprType.getName());
+            if (wrapper != null) {
+                includes.add(wrapperHeader(wrapper));
+                code.note("primitive boxed to its Java wrapper");
+                write("new java::lang::%s(", wrapper);
+                e.accept(this);
+                write(")");
+                return;
+            }
             includes.add("common.h");
             code.note("primitive boxed for Object-typed target");
             write("new ::j2cpp::Box<%s>(", code.ptr(exprType));
@@ -2574,7 +2614,7 @@ public class SourceVisitor extends ASTVisitor {
         if (exprType != null && exprType.isPrimitive() && target.isTypeVariable()) {
             String wrapper = wrapperName(exprType.getName());
             if (wrapper != null) {
-                includes.add("lib/java/lang/" + wrapper + ".h");
+                includes.add(wrapperHeader(wrapper));
                 write("new java::lang::%s(", wrapper);
                 e.accept(this);
                 write(")");
@@ -2594,6 +2634,13 @@ public class SourceVisitor extends ASTVisitor {
         else {
             e.accept(this);
         }
+    }
+
+    //autoboxing needs the constructor's declared parameter types; JDT returns
+    //null when the binding is unresolved, so callers fall back to no coercion
+    private ITypeBinding[] ctorParamTypes(ClassInstanceCreation node) {
+        IMethodBinding ctor = node.resolveConstructorBinding();
+        return ctor == null ? null : ctor.getParameterTypes();
     }
 
     void args(List<Expression> list, ITypeBinding[] paramTypes) {
@@ -2888,19 +2935,8 @@ public class SourceVisitor extends ASTVisitor {
         includes.add("j2cpp_arr.h");
         int dims = node.getType().getDimensions();
         if (node.getInitializer() != null) {
-            //nested Java initializers map to typed helper calls so template
-            //argument deduction can see the element type
-            if (dims > 1) {
-                ITypeBinding elemType = node.getType().getElementType().resolveBinding();
-                write("arrays::from%d<%s>(", dims, code.ptr(elemType));
-                node.getInitializer().accept(this);
-                write(")");
-            }
-            else {
-                write("arrays::from(");
-                node.getInitializer().accept(this);
-                write(")");
-            }
+            //ArrayInitializer knows the element type and emits from*/from2* etc.
+            node.getInitializer().accept(this);
         }
         else {
             ITypeBinding elemType = node.getType().getElementType().resolveBinding();
@@ -2918,12 +2954,29 @@ public class SourceVisitor extends ASTVisitor {
     //{...}
     @Override
     public boolean visit(ArrayInitializer node) {
+        //nested arrays only contribute their braced row; the outermost wrapper
+        //supplies arrays::from/from2/... with the leaf element type
+        boolean nested = node.getParent() instanceof ArrayInitializer;
+        ITypeBinding type = node.resolveTypeBinding();
+        int dims = type != null && type.isArray() ? type.getDimensions() : 1;
+        if (!nested) {
+            includes.add("j2cpp_arr.h");
+            if (dims > 1) {
+                ITypeBinding leaf = type;
+                for (int i = 1; i < dims && leaf != null; i++) leaf = leaf.getElementType();
+                write("arrays::from%d<%s>(", dims, code.ptr(leaf));
+            }
+            else {
+                write("arrays::from(");
+            }
+        }
         write("{");
         for (Object o : node.expressions()) {
             if (o != node.expressions().get(0)) write(", ");
             ((Expression) o).accept(this);
         }
         write("}");
+        if (!nested) write(")");
         return false;
     }
 
@@ -3030,7 +3083,7 @@ public class SourceVisitor extends ASTVisitor {
             //CType type = TypeVisitor.fromBinding(onType, cla);
             if (isStatic) {
                 //static method needs qualifier
-                code.write(onType);
+                writeStaticDeclaringType(binding);
                 write("::");
             }
             else if (inLambdaBody && lambdaParent != null && onType != null
@@ -3056,6 +3109,7 @@ public class SourceVisitor extends ASTVisitor {
                 write("::");
             }
             write(Mapper.instance.mapMethodName(node.getName().getIdentifier()));
+            writeMethodTypeArgs(binding);
             write("(");
             args(node.arguments(), binding.getParameterTypes());
             write(")");
@@ -3063,7 +3117,7 @@ public class SourceVisitor extends ASTVisitor {
         else {
             Expression scope = node.getExpression();
             if (isTypeExpression(scope) && isStatic) {
-                code.write(scope.resolveTypeBinding());
+                writeStaticDeclaringType(binding);
                 write("::");
             }
             else {
@@ -3084,11 +3138,112 @@ public class SourceVisitor extends ASTVisitor {
                 }
             }
             write(Mapper.instance.mapMethodName(node.getName().getIdentifier()));
+            writeMethodTypeArgs(binding);
             write("(");
             args(node.arguments(), binding.getParameterTypes());
             write(")");
         }
         return false;
+    }
+
+    //C++ cannot infer template arguments from the return type, so emit the
+    //arguments JDT inferred for generic calls such as Collections.emptyList()
+    private void writeMethodTypeArgs(IMethodBinding binding) {
+        if (Config.useMappers) return;
+        ITypeBinding[] params = binding.getMethodDeclaration().getTypeParameters();
+        ITypeBinding[] args = binding.getTypeArguments();
+        if (params.length == 0 || params.length != args.length) return;
+        //C++ deduces template arguments from the parameters; only methods whose
+        //type parameters never occur there (Collections.emptyList()) need them
+        for (ITypeBinding param : binding.getMethodDeclaration().getParameterTypes()) {
+            if (containsTypeVariable(param, params)) return;
+        }
+        for (ITypeBinding arg : args) {
+            if (arg == null || arg.isWildcardType() || arg.isCapture()) return;
+        }
+        write("<");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) write(", ");
+            write(code.ptr(args[i]));
+        }
+        write(">");
+    }
+
+    private static boolean containsTypeVariable(ITypeBinding type, ITypeBinding[] vars) {
+        if (type == null) return false;
+        if (type.isTypeVariable()) {
+            for (ITypeBinding var : vars) {
+                if (var.getName().equals(type.getName())) return true;
+            }
+            return false;
+        }
+        if (type.isArray()) return containsTypeVariable(type.getElementType(), vars);
+        if (type.isWildcardType() || type.isCapture()) {
+            return containsTypeVariable(type.getBound(), vars);
+        }
+        if (type.isParameterizedType()) {
+            for (ITypeBinding arg : type.getTypeArguments()) {
+                if (containsTypeVariable(arg, vars)) return true;
+            }
+        }
+        return false;
+    }
+
+    //static calls on a generic class need explicit template arguments in C++.
+    //JDT often reports the raw declaring class, so prefer the parameterized
+    //return type when the method returns the class itself
+    //(Optional.of(String) -> Optional<String*>).
+    private void writeStaticDeclaringType(IMethodBinding binding) {
+        ITypeBinding decl = binding.getDeclaringClass();
+        if (Config.useMappers || decl == null) {
+            code.write(decl);
+            return;
+        }
+        ITypeBinding[] classParams;
+        if (decl.getTypeArguments().length > 0) {
+            classParams = decl.getTypeArguments();
+        }
+        else if (decl.getTypeParameters().length > 0) {
+            classParams = decl.getTypeParameters();
+        }
+        else {
+            //raw declaring class: a factory method returning the same generic
+            //type still carries the inferred arguments
+            ITypeBinding ret = binding.getReturnType();
+            if (ret != null && ret.getErasure().equals(decl.getErasure())
+                    && ret.getTypeArguments().length > 0) {
+                classParams = ret.getTypeArguments();
+            }
+            else {
+                code.write(decl);
+                return;
+            }
+        }
+        ITypeBinding[] methodParams = binding.getMethodDeclaration().getTypeParameters();
+        ITypeBinding[] methodArgs = binding.getTypeArguments();
+        Map<String, ITypeBinding> inferred = new HashMap<>();
+        if (methodParams.length > 0 && methodParams.length == methodArgs.length) {
+            for (int i = 0; i < methodParams.length; i++) {
+                inferred.put(methodParams[i].getName(), methodArgs[i]);
+            }
+        }
+        StringBuilder out = new StringBuilder(code.str(decl.getErasure()));
+        int genericStart = out.indexOf("<");
+        if (genericStart >= 0) out.setLength(genericStart);
+        out.append('<');
+        for (int i = 0; i < classParams.length; i++) {
+            ITypeBinding arg = classParams[i].isTypeVariable()
+                    ? inferred.get(classParams[i].getName()) : classParams[i];
+            if (arg == null) {
+                //cannot map this parameter; keep the erased form
+                code.write(decl);
+                return;
+            }
+            if (i > 0) out.append(", ");
+            out.append(code.ptr(arg));
+        }
+        out.append('>');
+        write(out.toString());
     }
 
     //t1 -> t2 -> ... -> target

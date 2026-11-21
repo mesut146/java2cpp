@@ -373,6 +373,11 @@ public class HeaderWriter {
         code.line("public:\n");
         //a polymorphic base is required for dynamic_cast on converted casts
         code.line("virtual ~%s() = default;\n", cname(binding));
+        //let Object.getClass() report the dynamic Java binary name
+        if (!Config.useMappers && binding.getBinaryName() != null && !binding.isAnonymous()) {
+            code.line("const char* j2cppClassName() const override { return \"%s\"; }\n",
+                    binding.getBinaryName());
+        }
         //non-static inner classes need a reference to the enclosing instance
         ITypeBinding outer = binding.getDeclaringClass();
         boolean inner = outer != null && outer.isFromSource() && !Modifier.isStatic(binding.getModifiers());
@@ -457,6 +462,10 @@ public class HeaderWriter {
         code.write("{\n");
         code.line("public:\n");
         code.line("virtual ~%s() = default;\n", cname(binding));
+        if (!Config.useMappers && binding.getBinaryName() != null && !binding.isAnonymous()) {
+            code.line("const char* j2cppClassName() const override { return \"%s\"; }\n",
+                    binding.getBinaryName());
+        }
         //components become fields (prefixed to avoid colliding with accessors)
         for (Object o : node.recordComponents()) {
             SingleVariableDeclaration comp = (SingleVariableDeclaration) o;
@@ -622,7 +631,7 @@ public class HeaderWriter {
 
     public void visit(EnumDeclaration n) {
         code = new Code();
-        code.write("#pragma once\n\n#include <string>\n");
+        code.write("#pragma once\n\n#include <string>\n#include <vector>\n");
 
         ITypeBinding binding = n.resolveBinding();
         //interfaces already derive from Object, so use them as bases instead of
@@ -647,6 +656,10 @@ public class HeaderWriter {
             code.write("{\n");
         }
         code.line("public:\n");
+        if (!Config.useMappers && binding.getBinaryName() != null && !binding.isAnonymous()) {
+            code.line("const char* j2cppClassName() const override { return \"%s\"; }\n",
+                    binding.getBinaryName());
+        }
         code.up();
         int ordinal = 0;
 
@@ -687,6 +700,25 @@ public class HeaderWriter {
         }
         if (!declared.contains("compareTo")) {
             code.line("int compareTo(%s* other) { return _ordinal - other->_ordinal; }\n", cls);
+        }
+        //standard generated Enum support: values() and valueOf(String)
+        if (!declared.contains("values")) {
+            code.line("static std::vector<%s*>* values() {\n"
+                    + "    std::vector<%s*>* result = new std::vector<%s*>();\n",
+                    cls, cls, cls);
+            for (EnumConstantDeclaration cons : (List<EnumConstantDeclaration>) n.enumConstants()) {
+                code.line("    result->push_back(%s);\n", cons.getName());
+            }
+            code.line("    return result;\n}\n");
+        }
+        if (!declared.contains("valueOf")) {
+            code.line("static %s* valueOf(%s name) {\n", cls, strPtr);
+            for (EnumConstantDeclaration cons : (List<EnumConstantDeclaration>) n.enumConstants()) {
+                code.line("    if (name && %s == \"%s\") return %s;\n",
+                        Config.useMappers ? "*name" : "*name->utf8()",
+                        cons.getName(), cons.getName());
+            }
+            code.line("    return nullptr;\n}\n");
         }
 
         if (!n.bodyDeclarations().isEmpty()) {

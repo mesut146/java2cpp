@@ -2,6 +2,8 @@
 
 #include <utility>
 #include <vector>
+#include "jre/java/util/ArrayList.h"
+#include "jre/java/util/HashSet.h"
 #include "jre/java/util/Map.h"
 
 namespace java{
@@ -87,6 +89,29 @@ public:
     int size() override { return static_cast<int>(entries_.size()); }
     bool isEmpty() override { return entries_.empty(); }
     void clear() override { entries_.clear(); }
+
+    Set<K>* keySet() override {
+        Set<K>* keys = new HashSet<K>();
+        for (auto& entry : entries_) keys->add(entry.first);
+        return keys;
+    }
+
+    Collection<V>* values() override {
+        Collection<V>* values = new ArrayList<V>();
+        for (auto& entry : entries_) values->add(entry.second);
+        return values;
+    }
+
+
+    std::vector<std::pair<K, V>>& entries() override { return entries_; }
+
+    Set<Map_Entry<K, V>*>* entrySet() override {
+        Set<Map_Entry<K, V>*>* entries = new HashSet<Map_Entry<K, V>*>();
+        for (auto& entry : entries_) {
+            entries->add(new Map_Entry<K, V>(entry.first, entry.second));
+        }
+        return entries;
+    }
 };
 
 }//namespace util
