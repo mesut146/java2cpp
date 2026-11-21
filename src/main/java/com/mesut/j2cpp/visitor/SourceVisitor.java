@@ -582,12 +582,31 @@ public class SourceVisitor extends ASTVisitor {
             code.line("%s* %s::%s = nullptr;\n", cls, cls, c.getName());
         }
         String init = cls + "_init_enum";
+        //enum constants with a class body form an anonymous subclass; emit a
+        //named struct so their overrides are not lost and the base is concrete
+        boolean hasBodies = false;
+        for (Object o : node.enumConstants()) {
+            EnumConstantDeclaration c = (EnumConstantDeclaration) o;
+            if (c.getAnonymousClassDeclaration() == null) continue;
+            hasBodies = true;
+            String sub = cls + "_" + c.getName();
+            String body = renderAnonyBody(c.getAnonymousClassDeclaration(), binding);
+            code.line("struct %s : public %s {\n", sub, cls);
+            code.line("    template <typename... Args> %s(Args&&... args) : %s(std::forward<Args>(args)...) {}\n",
+                    sub, cls);
+            code.write("%s", body);
+            code.line("};\n");
+        }
+        if (hasBodies) includes.add("<utility>");
         code.line("static bool %s() {\n", init);
         code.up();
         int ordinal = 0;
         for (Object o : node.enumConstants()) {
             EnumConstantDeclaration c = (EnumConstantDeclaration) o;
-            code.write("%s::%s = new %s(", cls, c.getName(), cls);
+            String created = c.getAnonymousClassDeclaration() != null
+                    ? cls + "_" + c.getName()
+                    : cls;
+            code.write("%s::%s = new %s(", cls, c.getName(), created);
             args((List<Expression>) c.arguments());
             code.write(");\n");
             code.line("%s::%s->_ordinal = %d;\n", cls, c.getName(), ordinal++);

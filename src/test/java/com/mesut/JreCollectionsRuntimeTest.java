@@ -299,4 +299,83 @@ public class JreCollectionsRuntimeTest {
         assertEquals("C++ output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }
+
+    private static final String ENUM_BODIES = """
+            package e;
+            public class E {
+                enum Op {
+                    ADD("+") {
+                        int apply(int a, int b) { return a + b; }
+                    },
+                    MUL("*") {
+                        int apply(int a, int b) { return a * b; }
+                    };
+                    final String symbol;
+                    Op(String symbol) { this.symbol = symbol; }
+                    abstract int apply(int a, int b);
+                }
+                interface Greeter {
+                    String hi();
+                    default String twice() { return hi() + hi(); }
+                }
+                static class En implements Greeter {
+                    public String hi() { return "y"; }
+                    int viaSuper() { return ((Greeter) this).twice().length(); }
+                }
+                public static int test() {
+                    int r = 0;
+                    r += Op.ADD.apply(2, 4);
+                    r += Op.MUL.apply(2, 4);
+                    r += Op.ADD.symbol.length();
+                    r += Op.values().length;
+                    r += Op.valueOf("MUL").ordinal();
+                    r += new En().viaSuper();
+                    return r;
+                }
+            }
+            """;
+
+    private static final String ENUM_MAIN = """
+            #include "common.h"
+            #include "e/E.h"
+            #include <cstdio>
+            int main(){
+                printf("%d\\n", e::E::test());
+                return 0;
+            }
+            """;
+
+    @Test
+    public void enumConstantBodiesAndDefaultMethodsMatchJvm() throws Exception {
+        String program = ENUM_BODIES;
+        Path javaSrc = Files.createTempDirectory("j2cpp-jreenum-javasrc");
+        Files.createDirectories(javaSrc.resolve("e"));
+        Path file = javaSrc.resolve("e/E.java");
+        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
+        String runner = """
+                package e;
+                public class Runner {
+                    public static void main(String[] a) {
+                        System.out.println(E.test());
+                    }
+                }
+                """;
+        Files.write(javaSrc.resolve("e/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
+        Path classes = Files.createTempDirectory("j2cpp-jreenum-classes");
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, "-d", classes.toString(), file.toString(),
+                        javaSrc.resolve("e/Runner.java").toString()));
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "e.Runner")
+                .redirectErrorStream(true).start();
+        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(program, "e", "E", "jreenum");
+        CppTestSupport.compile(out, compiler, "src/e/E.cpp", ENUM_MAIN, "jreenum_test")
+                .assertOk("JRE enum body test");
+        CppTestSupport.RunResult actual = CppTestSupport.runMerged(out.resolve("jreenum_test"));
+        actual.assertOk("JRE enum body test");
+        assertEquals("C++ output must match JVM:\n" + actual.output,
+                expected, actual.output.trim());
+    }
 }
