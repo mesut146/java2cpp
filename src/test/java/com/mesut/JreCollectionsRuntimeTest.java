@@ -207,6 +207,9 @@ public class JreCollectionsRuntimeTest {
                 static class StrBox extends Box<String> {
                     StrBox(String value) { super(value); }
                 }
+                record Pair<A, B>(A first, B second) {
+                    A left() { return first; }
+                }
                 public static int run() {
                     int r = 0;
                     Box<String> b = new StrBox("hello");
@@ -215,6 +218,10 @@ public class JreCollectionsRuntimeTest {
                     r += n.get();
                     n.set(9);
                     r += n.get();
+
+                    Pair<String, Integer> p = new Pair<String, Integer>("ab", 5);
+                    r += p.first().length() + p.second() + p.left().length();
+                    r += p.toString().length();
 
                     Function<String, Integer> len = s -> s.length();
                     Predicate<String> empty = s -> s.isEmpty();
@@ -232,6 +239,19 @@ public class JreCollectionsRuntimeTest {
                     r += xs.get(0).length();
                     r += Collections.max(xs, (a, c) -> a.length() - c.length()).length();
                     r += Collections.min(xs, (a, c) -> a.length() - c.length()).length();
+
+                    Map<String, Integer> m = new HashMap<String, Integer>();
+                    m.put("a", 1);
+                    m.computeIfAbsent("b", k -> 5);
+                    m.merge("a", 2, (oldV, newV) -> oldV + newV);
+                    r += m.get("a") + m.get("b") + m.size();
+                    r += m.keySet().size() + m.values().size() + m.entrySet().size();
+                    for (Map.Entry<String, Integer> e : m.entrySet()) {
+                        r += e.getKey().length() + e.getValue();
+                    }
+                    for (String key : m.keySet()) r += key.length();
+                    for (Integer value : m.values()) r += value;
+                    r += m.containsValue(3) ? 1 : 0;
                     return r;
                 }
             }

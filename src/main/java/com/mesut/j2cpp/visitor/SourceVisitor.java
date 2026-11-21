@@ -1662,7 +1662,7 @@ public class SourceVisitor extends ASTVisitor {
                 //no mapper: use java.util.Iterator, still over the single-evaluation temp
                 code.line("for(");
                 CType it = new CType("java::util::Iterator");
-                write("%s it = %s;\n", code.ptr(it), ve);
+                write("%s it = %s->iterator();\n", code.ptr(it), ve);
                 code.write("it->hasNext();){\n");
                 code.up();
                 code.line("%s %s = dynamic_cast<%s>(it->next());\n",

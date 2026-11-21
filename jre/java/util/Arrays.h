@@ -55,6 +55,16 @@ inline std::string text(java::lang::String* s) { return s ? *s->utf8() : std::st
 inline std::string text(std::string* s) { return s ? *s : std::string("null"); }
 inline std::string text(const char* s) { return s ? std::string(s) : std::string("null"); }
 inline std::string text(java::lang::Object* o) { return o ? *o->toString()->utf8() : std::string("null"); }
+template <typename T> std::string text(std::vector<T>* values) {
+    if (!values) return std::string("null");
+    std::string out = "[";
+    for (size_t i = 0; i < values->size(); ++i) {
+        if (i > 0) out += ", ";
+        out += text(values->at(i));
+    }
+    out += "]";
+    return out;
+}
 template <typename T> std::string text(T* p) { return p ? *p->toString()->utf8() : std::string("null"); }
 template <typename T> std::string text(T v) { return std::to_string(v); }
 
@@ -67,6 +77,14 @@ inline bool equalsValues(short a, short b) { return a == b; }
 inline bool equalsValues(float a, float b) { return a == b; }
 inline bool equalsValues(double a, double b) { return a == b; }
 inline bool equalsValues(std::string* a, std::string* b) { return a == b || (a && b && *a == *b); }
+template <typename T> bool equalsValues(std::vector<T>* a, std::vector<T>* b) {
+    if (a == b) return true;
+    if (!a || !b || a->size() != b->size()) return false;
+    for (size_t i = 0; i < a->size(); ++i) {
+        if (!equalsValues(a->at(i), b->at(i))) return false;
+    }
+    return true;
+}
 template <typename T> inline bool equalsValues(T* a, T* b) {
     return a == b || (a && b && a->equals(b));
 }
@@ -81,6 +99,12 @@ inline int hashElement(float v) { return static_cast<int>(v); }
 inline int hashElement(double v) { return static_cast<int>(v); }
 inline int hashElement(std::string* s) {
     return s ? static_cast<int>(std::hash<std::string>{}(*s)) : 0;
+}
+template <typename T> int hashElement(std::vector<T>* values) {
+    if (!values) return 0;
+    int result = 1;
+    for (T value : *values) result = 31 * result + hashElement(value);
+    return result;
 }
 template <typename T> inline int hashElement(T* p) { return p ? p->hashCode() : 0; }
 } //namespace arraydetail

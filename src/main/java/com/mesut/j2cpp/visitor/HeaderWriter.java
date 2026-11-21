@@ -429,7 +429,9 @@ public class HeaderWriter {
     public void visit(RecordDeclaration node) {
         code = new Code();
         code.write("#pragma once\n\n#include <string>\n#include <vector>\n#include \"j2cpp_obj.h\"\n");
+        if (!Config.useMappers) code.write("#include \"jre/java/lang/StringBuilder.h\"\n");
         ITypeBinding binding = node.resolveBinding();
+        ITypeBinding[] typeParams = binding.getTypeParameters();
         Set<String> baseHeaders = new LinkedHashSet<>();
         for (ITypeBinding iface : binding.getInterfaces()) addSourceInclude(iface, baseHeaders);
         //a compact constructor body is inlined in the header, so its includes
@@ -445,6 +447,14 @@ public class HeaderWriter {
         }
         for (String header : baseHeaders) code.write("%s\n", new IncludeStmt(header));
         nsBegin();
+        if (typeParams.length > 0) {
+            StringBuilder template = new StringBuilder("template <");
+            for (int i = 0; i < typeParams.length; i++) {
+                if (i > 0) template.append(", ");
+                template.append("class ").append(typeParams[i].getName());
+            }
+            code.line("%s>\n", template);
+        }
         //interfaces already derive from Object; adding it again is ambiguous
         List<ITypeBinding> recBases = new ArrayList<>();
         for (ITypeBinding iface : binding.getInterfaces()) recBases.add(iface);
@@ -567,21 +577,39 @@ public class HeaderWriter {
         List<SingleVariableDeclaration> comps = new ArrayList<>();
         for (Object o : node.recordComponents()) comps.add((SingleVariableDeclaration) o);
         String cls = cname(binding);
+        //Java prints a record's simple name, not the generated nested C++ name
+        String displayName = Config.useMappers ? cls : binding.getName();
 
         //toString: Class[field=value, ...]
         if (!declared.contains("toString")) {
-            code.write("std::string* toString() {\n");
-            StringBuilder fmt = new StringBuilder(cls).append("[");
-            for (int i = 0; i < comps.size(); i++) {
-                if (i > 0) fmt.append(", ");
-                fmt.append(comps.get(i).getName()).append("=%s");
+            if (Config.useMappers) {
+                code.write("std::string* toString() {\n");
+                StringBuilder fmt = new StringBuilder(cls).append("[");
+                for (int i = 0; i < comps.size(); i++) {
+                    if (i > 0) fmt.append(", ");
+                    fmt.append(comps.get(i).getName()).append("=%s");
+                }
+                fmt.append("]");
+                code.write("return CppHelper::format(new std::string(\"%s\")", fmt);
+                for (SingleVariableDeclaration c : comps) {
+                    code.write(", CppHelper::valueToString(_%s)", c.getName());
+                }
+                code.write(");\n}\n");
             }
-            fmt.append("]");
-            code.write("return CppHelper::format(new std::string(\"%s\")", fmt);
-            for (SingleVariableDeclaration c : comps) {
-                code.write(", CppHelper::valueToString(_%s)", c.getName());
+            else {
+                //JRE records return java.lang.String; StringBuilder.append has
+                //overloads for both primitives and runtime objects
+                code.write("java::lang::String* toString() {\n");
+                code.write("java::lang::StringBuilder sb;\n");
+                code.write("sb.append(\"%s[\");\n", displayName);
+                for (int i = 0; i < comps.size(); i++) {
+                    if (i > 0) code.write("sb.append(\", \");\n");
+                    code.write("sb.append(\"%s=\");\n", comps.get(i).getName());
+                    code.write("sb.append(_%s);\n", comps.get(i).getName());
+                }
+                code.write("sb.append(\"]\");\n");
+                code.write("return sb.toString();\n}\n");
             }
-            code.write(");\n}\n");
         }
 
         //equals: same type and all components equal

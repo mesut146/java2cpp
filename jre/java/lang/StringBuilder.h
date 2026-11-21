@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include "jre/java/lang/String.h"
 
@@ -14,12 +15,21 @@ public:
 
     StringBuilder* append(String* s) { if (s) value_ += *s->utf8(); return this; }
     StringBuilder* append(const std::string& s) { value_ += s; return this; }
+    StringBuilder* append(const char* s) { if (s) value_ += s; return this; }
     StringBuilder* append(int v) { value_ += std::to_string(v); return this; }
     StringBuilder* append(long v) { value_ += std::to_string(v); return this; }
     StringBuilder* append(float v) { value_ += *String::valueOf(v)->utf8(); return this; }
     StringBuilder* append(double v) { value_ += *String::valueOf(v)->utf8(); return this; }
     StringBuilder* append(bool v) { value_ += v ? "true" : "false"; return this; }
-    StringBuilder* append(Object* o) { return append(o ? o->toString() : new String(new std::string("null"))); }
+    StringBuilder* append(Object* o) {
+        return append(o ? o->toString() : new String(new std::string("null")));
+    }
+    //any other Java object; an exact T* match beats the pointer-to-bool
+    //conversion, so Integer*/generated types print through toString()
+    template <typename T>
+    StringBuilder* append(T* o) {
+        return append(static_cast<Object*>(o));
+    }
     StringBuilder* append(char c) { value_.push_back(c); return this; }
     StringBuilder* append(wchar_t c) { value_.push_back(static_cast<char>(c)); return this; }
 
