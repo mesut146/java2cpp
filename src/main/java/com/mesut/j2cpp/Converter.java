@@ -133,7 +133,7 @@ public class Converter {
     public void stats() {
         ClassMap.reset();
         BindingMap.reset();
-        LibHandler.reset();
+        StubGenerator.reset();
         Logger.reset();
         try {
             Files.createDirectories(destDir);
@@ -165,7 +165,7 @@ public class Converter {
         //(tests, build daemons) do not leak classes or stubs between runs
         ClassMap.reset();
         BindingMap.reset();
-        LibHandler.reset();
+        StubGenerator.reset();
         Logger.reset();
         try {
             Files.createDirectories(destDir);
@@ -271,7 +271,7 @@ public class Converter {
             Util.writeHeader(forwardHeader, headerDir);
         }
         if (Config.writeLibHeader) {
-            LibHandler.instance.writeAll(Paths.get(headerDir.toString(), "lib"));
+            StubGenerator.instance.writeAll(Paths.get(headerDir.toString(), "lib"));
         }
     }
 

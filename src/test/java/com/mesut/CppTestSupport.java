@@ -74,7 +74,7 @@ final class CppTestSupport {
         return convert(java, pkg, cls, prefix, true);
     }
 
-    /** Convert with -no-mappers to exercise the generated stub headers. */
+    /** Convert in the default JRE mode (no mappers) to exercise stub headers. */
     public static Path convertNoMappers(String java, String pkg, String cls, String prefix)
             throws IOException {
         return convert(java, pkg, cls, prefix, false);
@@ -102,7 +102,7 @@ final class CppTestSupport {
         Path out = Files.createTempDirectory("j2cpp-" + prefix + "-out");
         String[] args = useMappers
                 ? new String[]{"-mappers", "-src", src.toString(), "-out", out.toString()}
-                : new String[]{"-no-mappers", "-src", src.toString(), "-out", out.toString()};
+                : new String[]{"-src", src.toString(), "-out", out.toString()};
         boolean old = Config.useMappers;
         try {
             Config.useMappers = useMappers;

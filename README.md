@@ -69,6 +69,7 @@ java -jar target/java2cpp-1.0-jar-with-dependencies.jar \
 | `-stats` | Collect call statistics into `stats.txt` instead of converting |
 | `-no-mappers` | Keep Java types and use the `jre/` runtime (default; accepted for compatibility) |
 | `-mappers` | Opt into native C++ types (`std::string`, `std::vector`, ...) |
+| `-mappers=a,b` | Opt in, but load only the named bundled mappers (e.g. `string,list`) |
 | `-help`, `--help` | Print usage |
 
 Examples:
@@ -138,9 +139,10 @@ Mappers only cover part of a Java API; anything unmapped falls back to generated
 ## Using it as a library
 
 ```java
+com.mesut.j2cpp.Config.useMappers = true;   // opt into native C++ types
 Converter converter = new Converter("path/to/java", "path/to/cpp");
 converter.addClasspath("path/to/rt.jar");
-Mapper.instance.initMappers(false);
+Mapper.instance.initMappers();               // or initMappers(Set.of("string", "list"))
 converter.convert();
 ```
 
@@ -187,7 +189,7 @@ Tests under `src/test/java` exercise the CLI, helpers and sample conversions. `C
 
 ## Runtime support
 
-JRE/runtime mode is the default: Java runtime types are kept and the hand-written runtime under `jre/` implements them, while `LibHandler` generates stub headers under `lib/` for classpath types that are not implemented (including `lib/lib_common.h`, referenced by the generated `common.h`). Use `-mappers` (or `Config.useMappers = true`) to map Java runtime types to native C++ equivalents instead; generated sources compile with `g++` in either mode. Stub methods are emitted header-only with default bodies. A growing hand-written runtime under `jre/` replaces generated stubs in `-no-mappers` mode: currently `Object`, `String`, `StringBuilder`, boxed primitives (`Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Character`, `Boolean`), `Math`, `System`/`PrintStream`, `List`/`ArrayList`, `Set`/`HashSet`, `Map`/`HashMap`, `Arrays`, `Objects`, `Optional`, `Random`, `UUID`, `File`, `Path`/`Paths`/`Files` and the common exception hierarchy have real C++ implementations. Classes listed in `jre/implemented.txt` skip stub generation and are included from `<out>/jre`; the rest remain compile-only stubs. `JreRuntimeTest` verifies that a converted program's output matches the real JVM.
+JRE/runtime mode is the default: Java runtime types are kept and the hand-written runtime under `jre/` implements them, while `StubGenerator` generates stub headers under `lib/` for classpath types that are not implemented (including `lib/lib_common.h`, referenced by the generated `common.h`). Use `-mappers` (or `Config.useMappers = true`) to map Java runtime types to native C++ equivalents instead; generated sources compile with `g++` in either mode. Stub methods are emitted header-only with default bodies. A growing hand-written runtime under `jre/` replaces generated stubs in `-no-mappers` mode: currently `Object`, `String`, `StringBuilder`, boxed primitives (`Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Character`, `Boolean`), `Math`, `System`/`PrintStream`, `List`/`ArrayList`, `Set`/`HashSet`, `Map`/`HashMap`, `Arrays`, `Objects`, `Optional`, `Random`, `UUID`, `File`, `Path`/`Paths`/`Files` and the common exception hierarchy have real C++ implementations. Classes listed in `jre/implemented.txt` skip stub generation and are included from `<out>/jre`; the rest remain compile-only stubs. `JreRuntimeTest` verifies that a converted program's output matches the real JVM.
 
 - `cppRt/j2cpp_*.h` — domain-specific runtime helpers; add `cppRt/` to your include path:
 

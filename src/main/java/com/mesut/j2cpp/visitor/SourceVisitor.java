@@ -3,7 +3,7 @@ package com.mesut.j2cpp.visitor;
 import com.mesut.j2cpp.Config;
 import com.mesut.j2cpp.IncludeStmt;
 import com.mesut.j2cpp.JreRuntime;
-import com.mesut.j2cpp.LibHandler;
+import com.mesut.j2cpp.StubGenerator;
 import com.mesut.j2cpp.Logger;
 import com.mesut.j2cpp.ast.CName;
 import com.mesut.j2cpp.ast.CType;
@@ -35,7 +35,7 @@ public class SourceVisitor extends ASTVisitor {
     ITypeBinding binding;
     IMethodBinding currentMethod;
     boolean tryLambdaVoidMethod;
-    boolean emitFallbackReturn;
+    boolean needsFallbackReturn;
     Block currentMethodBody;
     String catchName;
     Code code = new Code();
@@ -44,7 +44,7 @@ public class SourceVisitor extends ASTVisitor {
     int resGuardCnt = 0;
     SwitchStatement switchNode;
     String switchEndLabel;
-    boolean throwDirect;
+    boolean emitThrowTemporary;
     StringBuilder anonyDecls = new StringBuilder();
     //label handling: C++ has no labeled break/continue, so labeled loops are
     //emitted with an end label and a continue label inside the loop body
@@ -180,7 +180,7 @@ public class SourceVisitor extends ASTVisitor {
         ITypeBinding parent = type.getSuperclass();
         if (parent != null) addLibInclude(parent);
         for (ITypeBinding iface : type.getInterfaces()) addLibInclude(iface);
-        LibHandler.instance.addType(type);
+        StubGenerator.instance.addType(type);
         includes.add(header);
     }
 
@@ -850,12 +850,12 @@ public class SourceVisitor extends ASTVisitor {
                 code.write(" : %s(%s)", Config.parentName, Config.parentName);
             }
         }
-        emitFallbackReturn = !b.isConstructor() && !b.getReturnType().getName().equals("void");
+        needsFallbackReturn = !b.isConstructor() && !b.getReturnType().getName().equals("void");
         currentMethodBody = node.getBody();
         currentWildcards = wildcards;
         node.getBody().accept(this);
         currentWildcards = null;
-        emitFallbackReturn = false;
+        needsFallbackReturn = false;
         currentMethodBody = null;
         code.write("\n");
         TypeVisitor.keepTypeVars = oldKeep;
@@ -891,11 +891,11 @@ public class SourceVisitor extends ASTVisitor {
             s.accept(this);
             code.write("\n");
         }
-        if (emitFallbackReturn && n == currentMethodBody) {
+        if (needsFallbackReturn && n == currentMethodBody) {
             //Java requires a return on all paths; C++ still warns when control can
             //reach the end after a try/finally translation
             code.line("return {};");
-            emitFallbackReturn = false;
+            needsFallbackReturn = false;
         }
         code.down();
         code.line("}");
@@ -1129,15 +1129,15 @@ public class SourceVisitor extends ASTVisitor {
     public boolean visit(TypeLiteral node) {
         ITypeBinding type = node.getType().resolveBinding();
         CType cls = Mapper.instance.mapType(TypeHelper.getClassType(), null);
-        if (!cls.mapped) {
-            //stub mode has no reflective Class implementation; a null literal
-            //keeps the generated code well-formed
-            Logger.log(this.binding, "class literal is not supported in stub mode: " + node);
-            write("nullptr");
-            return false;
+        if (cls.mapped) {
+            //mapper mode: the runtime Class lives in its helper header
+            Mapper.instance.collectIncludes("java.lang.Class", includes);
+        }
+        else {
+            //JRE mode: the hand-written java.lang.Class template
+            includes.add(JreRuntime.headerPath("java.lang.Class"));
         }
         //Class.forName expects a type name; use the Java qualified name
-        Mapper.instance.collectIncludes("java.lang.Class", includes);
         String name = type == null ? node.getType().toString() : type.getQualifiedName();
         //the runtime Class is a template; raw uses still need the erased arg
         write("%s<java::lang::Object*>::forName(\"%s\")", cls, name);
@@ -1344,9 +1344,9 @@ public class SourceVisitor extends ASTVisitor {
         Expression e = node.getExpression();
         //throw a temporary directly; the old *(new X(...)) leaked the allocation
         if (e instanceof ClassInstanceCreation) {
-            throwDirect = true;
+            emitThrowTemporary = true;
             e.accept(this);
-            throwDirect = false;
+            emitThrowTemporary = false;
         }
         else
             //if throwing custom exception
@@ -2083,7 +2083,7 @@ public class SourceVisitor extends ASTVisitor {
     public boolean visit(FieldAccess node) {
         IVariableBinding binding = node.resolveFieldBinding();
         if (binding != null && Config.writeLibHeader && binding.isField()) {
-            LibHandler.instance.addField(binding);
+            StubGenerator.instance.addField(binding);
         }
         Expression scope = node.getExpression();
         ITypeBinding typeBinding = scope.resolveTypeBinding();
@@ -2147,13 +2147,13 @@ public class SourceVisitor extends ASTVisitor {
         boolean savedInLambda = inLambdaBody;
         ITypeBinding savedParent = lambdaParent;
         IMethodBinding savedMethod = currentMethod;
-        boolean savedFallback = emitFallbackReturn;
+        boolean savedFallback = needsFallbackReturn;
         code = new Code();
         inLambdaBody = true;
         lambdaParent = this.binding;
         currentMethod = sam;
         boolean voidBody = sam.getReturnType().getName().equals("void");
-        emitFallbackReturn = false;
+        needsFallbackReturn = false;
         if (node.getBody() instanceof Expression) {
             if (!voidBody) write("return ");
             node.getBody().accept(this);
@@ -2168,7 +2168,7 @@ public class SourceVisitor extends ASTVisitor {
         inLambdaBody = savedInLambda;
         lambdaParent = savedParent;
         currentMethod = savedMethod;
-        emitFallbackReturn = savedFallback;
+        needsFallbackReturn = savedFallback;
         anonCaptures.clear();
 
         String ns = cu.getPackage() == null ? "" : cu.getPackage().getName().toString().replace(".", "::");
@@ -2274,8 +2274,8 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(ClassInstanceCreation node) {
-        boolean direct = throwDirect;
-        throwDirect = false;//nested new expressions are unaffected
+        boolean direct = emitThrowTemporary;
+        emitThrowTemporary = false;//nested new expressions are unaffected
         ITypeBinding binding = node.getType().resolveBinding();
         if (binding == null) {
             Logger.logBinding(this.binding, node.toString());
@@ -2290,7 +2290,7 @@ public class SourceVisitor extends ASTVisitor {
             if (!selfHeaders.contains(header)) includes.add(header);
         }
         if (!binding.isFromSource() && Config.writeLibHeader && node.resolveConstructorBinding() != null) {
-            LibHandler.instance.addMethod(node.resolveConstructorBinding());
+            StubGenerator.instance.addMethod(node.resolveConstructorBinding());
         }
         List<String> mapped = mapped(node);
         if (mapped != null) {
@@ -2423,7 +2423,7 @@ public class SourceVisitor extends ASTVisitor {
     private CExpression qualifiedRef(ITypeBinding qualifier) {
         if (qualifier == null) return null;
         if (qualifier.equals(binding)) return new CName("this");
-        return ref2(binding, qualifier);
+        return enclosingRef(binding, qualifier);
     }
 
     @Override
@@ -3014,7 +3014,7 @@ public class SourceVisitor extends ASTVisitor {
             return false;
         }
         if (!binding.getDeclaringClass().isFromSource() && Config.writeLibHeader) {
-            LibHandler.instance.addMethod(binding);
+            StubGenerator.instance.addMethod(binding);
         }
         addLibInclude(binding.getDeclaringClass());
         ITypeBinding ret = binding.getReturnType();
@@ -3045,7 +3045,7 @@ public class SourceVisitor extends ASTVisitor {
             }
             else if (!this.binding.equals(onType) && !this.binding.isSubTypeCompatible(onType)) {
                 //method of an enclosing class: qualify through the parent reference
-                CExpression ref = ref2(this.binding, onType);
+                CExpression ref = enclosingRef(this.binding, onType);
                 if (ref != null) {
                     write("%s->", ref);
                 }
@@ -3093,7 +3093,7 @@ public class SourceVisitor extends ASTVisitor {
 
     //t1 -> t2 -> ... -> target
     //is target outer of t1
-    CExpression ref2(ITypeBinding t1, ITypeBinding target) {
+    CExpression enclosingRef(ITypeBinding t1, ITypeBinding target) {
         ITypeBinding parent = t1.getDeclaringClass();
         if (parent == null) {
             return null;
@@ -3101,7 +3101,7 @@ public class SourceVisitor extends ASTVisitor {
         if (parent.equals(target)) {
             return new CName(Config.parentName);
         }
-        CExpression ref = ref2(parent, target);
+        CExpression ref = enclosingRef(parent, target);
         if (ref == null) {
             return null;
         }
@@ -3173,7 +3173,7 @@ public class SourceVisitor extends ASTVisitor {
                     write(name.toString());
                     return false;
                 }
-                CExpression ref = ref2(this.binding, onType);
+                CExpression ref = enclosingRef(this.binding, onType);
                 if (ref != null) {
                     write("%s->%s", ref, name.toString());
                     return false;
@@ -3203,7 +3203,7 @@ public class SourceVisitor extends ASTVisitor {
         ITypeBinding typeBinding = node.getQualifier().resolveTypeBinding();
 
         if ((binding instanceof IVariableBinding) && Config.writeLibHeader) {
-            LibHandler.instance.addField((IVariableBinding) binding);
+            StubGenerator.instance.addField((IVariableBinding) binding);
             addLibInclude(((IVariableBinding) binding).getDeclaringClass());
         }
         if (binding == null || typeBinding == null) {

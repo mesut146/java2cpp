@@ -30,7 +30,6 @@ import java.util.Set;
 @SuppressWarnings("unchecked")
 public class HeaderWriter {
 
-    public List<CClass> classes = new ArrayList<>();
     public Namespace ns;
     SourceVisitor sourceVisitor;
     Code code;
@@ -402,7 +401,7 @@ public class HeaderWriter {
             }
         }
         code.up();
-        node.bodyDeclarations().forEach(body -> visitBody((BodyDeclaration) body, binding));
+        node.bodyDeclarations().forEach(body -> emitBodyDeclaration((BodyDeclaration) body, binding));
         //new DepVisitor(cc, node).handle();
         code.down();
         code.line("};");
@@ -537,7 +536,7 @@ public class HeaderWriter {
         //explicit methods declared in the record body
         for (Object o : node.bodyDeclarations()) {
             if (o instanceof MethodDeclaration && !((MethodDeclaration) o).isCompactConstructor()) {
-                visitBody((BodyDeclaration) o, binding);
+                emitBodyDeclaration((BodyDeclaration) o, binding);
             }
         }
         code.line("};");
@@ -611,7 +610,7 @@ public class HeaderWriter {
         }
     }
 
-    private void visitBody(BodyDeclaration body, ITypeBinding cc) {
+    private void emitBodyDeclaration(BodyDeclaration body, ITypeBinding cc) {
         if (body instanceof FieldDeclaration) {
             visit((FieldDeclaration) body, cc);
         }
@@ -691,7 +690,7 @@ public class HeaderWriter {
         }
 
         if (!n.bodyDeclarations().isEmpty()) {
-            n.bodyDeclarations().forEach(p -> visitBody((BodyDeclaration) p, binding));
+            n.bodyDeclarations().forEach(p -> emitBodyDeclaration((BodyDeclaration) p, binding));
         }
         code.down();
         code.line("};");

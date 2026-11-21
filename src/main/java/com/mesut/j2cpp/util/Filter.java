@@ -6,14 +6,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Selects which source files are converted. Directories are matched as package
+ * prefixes relative to the source root, classes by fully-qualified or simple name.
+ */
 public class Filter {
     boolean includeAll = true;
-    List<PackageName> includeDirs = new ArrayList<>();
+    List<String> includeDirs = new ArrayList<>();
     List<String> excludeDirs = new ArrayList<>();
     List<String> includeClasses = new ArrayList<>();
     List<String> excludeClasses = new ArrayList<>();
     Path srcDir;
-
 
     public Filter(Path srcDir) {
         this.srcDir = srcDir;
@@ -21,22 +24,20 @@ public class Filter {
 
     public void addIncludeDir(String prefix) {
         includeAll = false;
-        prefix = prefix.replace('.', '/');
-        includeDirs.add(new PackageName(prefix));
+        if (!prefix.isEmpty()) includeDirs.add(normalize(prefix));
     }
 
     public void addExcludeDir(String prefix) {
-        excludeDirs.add(prefix);
+        if (!prefix.isEmpty()) excludeDirs.add(normalize(prefix));
     }
 
     public void addIncludeClass(String name) {
         includeAll = false;
-        name = Util.trimSuffix(name, ".java");
-        includeClasses.add(name);
+        includeClasses.add(Util.trimSuffix(name, ".java"));
     }
 
     public void addExcludeClass(String name) {
-        excludeClasses.add(name);
+        excludeClasses.add(Util.trimSuffix(name, ".java"));
     }
 
     public void setIncludeAll(boolean flag) {
@@ -44,32 +45,39 @@ public class Filter {
     }
 
     public boolean checkPath(Path file) {
-        Path parent = file.getParent();
-        String clsName = Util.trimSuffix(srcDir.relativize(file).toString(), ".java");
+        String rel = srcDir.relativize(file).toString().replace('\\', '/');
+        String cls = Util.trimSuffix(rel, ".java");
         //exclusions win regardless of includes
         for (String ex : excludeDirs) {
-            if (parent != null && parent.endsWith(ex)) {
-                return false;
-            }
+            if (inDir(rel, ex)) return false;
         }
-        for (String cls : excludeClasses) {
-            if (clsName.endsWith(cls.replace(".", "/"))) {
-                return false;
-            }
+        for (String ex : excludeClasses) {
+            if (matchesClass(cls, ex)) return false;
         }
         if (includeDirs.isEmpty() && includeClasses.isEmpty()) {
             return includeAll;
         }
-        for (PackageName name : includeDirs) {
-            if (parent != null && parent.endsWith(name.getString())) {
-                return true;
-            }
+        for (String dir : includeDirs) {
+            if (inDir(rel, dir)) return true;
         }
-        for (String cls : includeClasses) {
-            if (clsName.endsWith(cls.replace(".", "/"))) {
-                return true;
-            }
+        for (String clazz : includeClasses) {
+            if (matchesClass(cls, clazz)) return true;
         }
         return false;
+    }
+
+    /** true when the file lives in the package directory or one below it. */
+    private static boolean inDir(String rel, String dir) {
+        return rel.equals(dir) || rel.startsWith(dir + "/");
+    }
+
+    /** match on the full relative path, or on a trailing fully-qualified name. */
+    private static boolean matchesClass(String cls, String name) {
+        String normalized = name.replace('.', '/');
+        return cls.equals(normalized) || cls.endsWith("/" + normalized);
+    }
+
+    private static String normalize(String prefix) {
+        return prefix.replace('.', '/').replace('\\', '/');
     }
 }

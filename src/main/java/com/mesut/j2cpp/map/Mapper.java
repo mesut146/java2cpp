@@ -55,17 +55,39 @@ public class Mapper {
         return name + "_renamed";
     }
 
+    private static final String[] ALL_MAPPERS = {"list.json", "map.json", "set.json", "string.json", "stack.json",
+            "Boolean.json", "Integer.json", "sys.json", "arrays.json", "math.json",
+            "primitives.json", "double.json", "float.json", "long.json", "short.json",
+            "stringbuilder.json", "objects.json", "optional.json", "random.json", "uuid.json",
+            "printstream.json", "file.json", "path.json", "files.json", "class.json",
+            "streams.json", "bufferedreader.json", "scanner.json", "printwriter.json",
+            "throwable.json", "number.json"};
+
     public void initMappers() throws IOException {
-        String[] all = {"list.json", "map.json", "set.json", "string.json", "stack.json",
-                "Boolean.json", "Integer.json", "sys.json", "arrays.json", "math.json",
-                "primitives.json", "double.json", "float.json", "long.json", "short.json",
-                "stringbuilder.json", "objects.json", "optional.json", "random.json", "uuid.json",
-                "printstream.json", "file.json", "path.json", "files.json", "class.json",
-                "streams.json", "bufferedreader.json", "scanner.json", "printwriter.json",
-                "throwable.json", "number.json"};
-        for (String mapper : all) {
+        initMappers(null);
+    }
+
+    /**
+     * Load bundled mappers. When {@code only} is non-null, only those base names
+     * are loaded (for example {@code string}, {@code list}); names may include the
+     * .json suffix.
+     */
+    public void initMappers(java.util.Set<String> only) throws IOException {
+        for (String mapper : ALL_MAPPERS) {
+            if (only != null && !only.isEmpty() && !matchesSelection(only, mapper)) {
+                continue;
+            }
             addMapper(getClass().getResourceAsStream("/cpp/" + mapper));
         }
+    }
+
+    private static boolean matchesSelection(java.util.Set<String> only, String file) {
+        String base = file.endsWith(".json") ? file.substring(0, file.length() - 5) : file;
+        for (String selected : only) {
+            String s = selected.endsWith(".json") ? selected.substring(0, selected.length() - 5) : selected;
+            if (s.equalsIgnoreCase(base)) return true;
+        }
+        return false;
     }
 
     public void addMapper(String jsonPath) throws IOException {

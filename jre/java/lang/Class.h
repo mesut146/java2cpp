@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include "jre/java/lang/Object.h"
 
 namespace java {
@@ -16,8 +17,14 @@ public:
 
     explicit Class(const std::string& name) : name_(name) {}
 
+    //Java class literals are canonical: the same name must yield the same object
     static Class<T>* forName(const std::string& name) {
-        return new Class<T>(name);
+        static std::unordered_map<std::string, Class<T>*> cache;
+        auto it = cache.find(name);
+        if (it != cache.end()) return it->second;
+        Class<T>* created = new Class<T>(name);
+        cache[name] = created;
+        return created;
     }
 
     std::string getName() const {

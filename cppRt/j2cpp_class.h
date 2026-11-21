@@ -4,6 +4,7 @@
 //not implemented; class literals and Class.forName keep the Java type name.
 #include <functional>
 #include <string>
+#include <unordered_map>
 
 namespace j2cpp {
 
@@ -14,8 +15,14 @@ public:
 
     explicit Class(const std::string &n) : name(n) {}
 
+    //Java class literals are canonical: the same name must yield the same object
     static Class<T> *forName(const std::string &n) {
-        return new Class<T>(n);
+        static std::unordered_map<std::string, Class<T> *> cache;
+        auto it = cache.find(n);
+        if (it != cache.end()) return it->second;
+        Class<T> *created = new Class<T>(n);
+        cache[n] = created;
+        return created;
     }
 
     std::string *getName() {

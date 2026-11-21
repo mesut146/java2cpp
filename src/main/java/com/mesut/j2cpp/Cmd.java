@@ -4,6 +4,7 @@ import com.mesut.j2cpp.map.Mapper;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 public class Cmd {
@@ -36,6 +37,7 @@ public class Cmd {
         List<String> excludeClasses = new ArrayList<>();
         List<String> includeDirs = new ArrayList<>();
         List<String> excludeDirs = new ArrayList<>();
+        List<String> mapperNames = new ArrayList<>();
         boolean mappersFlag = false;
         boolean noMappersFlag = false;
         int status = OK;
@@ -46,6 +48,13 @@ public class Cmd {
         try {
             for (int i = 0; i < args.length; i++) {
                 String arg = args[i];
+                if (arg.startsWith("-mappers=")) {
+                    mappersFlag = true;
+                    for (String name : arg.substring("-mappers=".length()).split(",")) {
+                        if (!name.trim().isEmpty()) mapperNames.add(name.trim());
+                    }
+                    continue;
+                }
                 switch (arg) {
                     case "-help":
                     case "--help":
@@ -146,6 +155,8 @@ public class Cmd {
             //drop mappings left over from an earlier conversion in this JVM
             Mapper.reset();
             if (Config.useMappers) {
+                //load built-ins first, then user mappers so custom JSON can override
+                Mapper.instance.initMappers(mapperNames.isEmpty() ? null : new LinkedHashSet<>(mapperNames));
                 for (String path : mappers) {
                     Mapper.instance.addMapper(findMapper(path, srcDir).getAbsolutePath());
                 }
@@ -164,9 +175,6 @@ public class Cmd {
             }
             else {
                 converter.classpath.addAll(cp);
-            }
-            if (Config.useMappers) {
-                Mapper.instance.initMappers();
             }
             if (stats) {
                 converter.stats();
@@ -215,6 +223,7 @@ public class Cmd {
         System.out.println("-stats              collect statistics instead of converting");
         System.out.println("-mappers            use native C++ types (std::string, std::vector, ...)");
         System.out.println("                    instead of the Java runtime headers");
+        System.out.println("-mappers=a,b        only load the named bundled mappers (default: all)");
         System.out.println("-no-mappers         keep java types and use the jre runtime (default)");
     }
 }

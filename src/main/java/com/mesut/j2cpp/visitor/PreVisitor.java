@@ -1,7 +1,7 @@
 package com.mesut.j2cpp.visitor;
 
 import com.mesut.j2cpp.Config;
-import com.mesut.j2cpp.LibHandler;
+import com.mesut.j2cpp.StubGenerator;
 import com.mesut.j2cpp.ast.*;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.map.Mapper;
@@ -37,7 +37,7 @@ public class PreVisitor {
         if (binding.getSuperclass() != null) {
             if (!binding.isEnum()) {
                 cc.setSuper(TypeVisitor.fromBinding(binding.getSuperclass()));
-                LibHandler.instance.addType(binding.getSuperclass());
+                StubGenerator.instance.addType(binding.getSuperclass());
             }
         }
         for (ITypeBinding iface : binding.getInterfaces()) {
@@ -45,7 +45,7 @@ public class PreVisitor {
             //Java-style interface deduplication and would make the base ambiguous
             if (inHierarchy(binding.getSuperclass(), iface)) continue;
             cc.ifaces.add(TypeVisitor.fromBinding(iface));
-            LibHandler.instance.addType(iface);
+            StubGenerator.instance.addType(iface);
         }
         if (outer != null && !Modifier.isStatic(binding.getModifiers()) && !cc.isInterface) {
             InnerHelper.handleRef(cc, outer);
@@ -93,10 +93,10 @@ public class PreVisitor {
         List<CType> params = new ArrayList<>();
         for (ITypeBinding prm : binding.getParameterTypes()) {
             params.add(TypeVisitor.fromBinding(prm, cc));
-            LibHandler.instance.addType(prm);
+            StubGenerator.instance.addType(prm);
         }
         CType type = TypeVisitor.fromBinding(binding.getReturnType());
-        LibHandler.instance.addType(binding.getReturnType());
+        StubGenerator.instance.addType(binding.getReturnType());
         CMethod method = ClassMap.getAddedMethod(cc, binding, params, type);
         if (method != null) {
             return method;
@@ -185,7 +185,7 @@ public class PreVisitor {
     public static CField visitField(IVariableBinding binding, CClass cc) {
         if (cc == null) return null;
         CType type = TypeVisitor.fromBinding(binding.getType(), cc);
-        LibHandler.instance.addType(binding.getType());
+        StubGenerator.instance.addType(binding.getType());
         CField field = ClassMap.getAddedField(cc, binding, type);
         if (field != null) {
             return field;

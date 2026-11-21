@@ -25,17 +25,17 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-public class LibHandler {
-    public static LibHandler instance = new LibHandler();
+public class StubGenerator {
+    public static StubGenerator instance = new StubGenerator();
     public static boolean allMethods = true;
     public CHeader forwardHeader;
 
     /** Start a fresh stub collector for a new conversion. */
     public static void reset() {
-        instance = new LibHandler();
+        instance = new StubGenerator();
     }
 
-    public LibHandler() {
+    public StubGenerator() {
         forwardHeader = new CHeader("lib_common.h");
     }
 

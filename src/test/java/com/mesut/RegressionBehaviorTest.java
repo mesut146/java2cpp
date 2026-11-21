@@ -401,7 +401,8 @@ public class RegressionBehaviorTest {
         CppTestSupport.runMerged(out.resolve("records_test")).assertOk("records");
     }
 
-    /** CLI include/exclude filters are honored. */    @Test
+    /** CLI include/exclude filters are honored. */
+    @Test
     public void cliFiltersSelectClasses() throws Exception {
         Path src = java.nio.file.Files.createTempDirectory("j2cpp-filter-src");
         java.nio.file.Files.createDirectories(src.resolve("r"));
@@ -428,5 +429,68 @@ public class RegressionBehaviorTest {
                 java.nio.file.Files.exists(out.resolve("src/r/Keep.cpp")));
         org.junit.Assert.assertFalse("Drop should have been excluded",
                 java.nio.file.Files.exists(out.resolve("src/r/Drop.cpp")));
+    }
+
+    private static final String JRE_MODEL = """
+            package r;
+            public class Model {
+                interface Named { String name(); }
+                enum Color implements Named {
+                    RED("r"), GREEN("g");
+                    private final String label;
+                    Color(String label) { this.label = label; }
+                    public String name() { return label; }
+                }
+                static class Base { int x; Base(int x) { this.x = x; } int v() { return x; } }
+                static class Sub extends Base { Sub(int x) { super(x); } int v() { return x * 2; } }
+                static class Shapes {
+                    interface I { int add(int a, int b); }
+                    int anon() { I i = new I() { public int add(int a, int b) { return a + b; } }; return i.add(2, 3); }
+                    int local(int x) {
+                        final int base = x;
+                        class Helper implements I {
+                            int v;
+                            Helper(int v) { this.v = v; }
+                            public int add(int a, int b) { return a + b + base + v; }
+                        }
+                        I h = new Helper(4);
+                        return h.add(1, 2);
+                    }
+                }
+                record Point(int x, int y) {
+                    Point { if (x < 0) throw new IllegalArgumentException("neg"); }
+                    public String toString() { return "P" + x + "," + y; }
+                }
+                public static int main(String[] a) {
+                    Shapes s = new Shapes();
+                    int r = s.anon() + s.local(10);
+                    Base b = new Sub(3);
+                    r += b.v();
+                    r += Color.RED.name().length();
+                    r += new Point(3, 4).toString().length();
+                    return r;
+                }
+            }
+            """;
+
+    private static final String JRE_MODEL_MAIN = """
+            #include "common.h"
+            #include "r/Model.h"
+            #include "r/Model_Color.h"
+            #include "r/Model_Point.h"
+            #include <cstdio>
+            int main(){ int r = r::Model::main(nullptr); printf("r=%d\\n", r); return r == 33 ? 0 : 1; }
+            """;
+
+    /** The JRE (default) mode must support records, enums and local/anonymous classes. */
+    @Test
+    public void jreModeCoversRecordsEnumsAndClasses() throws Exception {
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(JRE_MODEL, "r", "Model", "jremodel");
+        CppTestSupport.assertContains(CppTestSupport.generated(out, "r/Model_Point.h"),
+                "java::lang::String* toString()");
+        CppTestSupport.compile(out, compiler, "src/r/Model.cpp", JRE_MODEL_MAIN, "jremodel_test")
+                .assertOk("JRE records/enums/classes");
+        CppTestSupport.runMerged(out.resolve("jremodel_test")).assertOk("JRE records/enums/classes");
     }
 }
