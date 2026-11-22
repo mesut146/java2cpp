@@ -54,7 +54,7 @@ public:
 };
 
 template <typename K, typename V>
-class Map : public java::lang::Object {
+class Map : public java::lang::Object, public MapTag {
 public:
     virtual V put(K key, V value) = 0;
     virtual V get(java::lang::Object* key) = 0;

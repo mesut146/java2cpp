@@ -17,8 +17,44 @@ template <typename T> class Stream;
 namespace java{
 namespace util{
 
+//Non-template family markers. C++ generics are invariant, while Java's
+//`x instanceof List<?>` matches a List of any element type. Generated code
+//tests these instead of a parameterization it cannot express. They are
+//independent so multiple inheritance does not create an ambiguous diamond.
+class CollectionTag {
+public:
+    virtual ~CollectionTag() = default;
+    virtual int size() = 0;
+    virtual bool isEmpty() = 0;
+};
+class ListTag {
+public:
+    virtual ~ListTag() = default;
+    virtual int size() = 0;
+    virtual bool isEmpty() = 0;
+};
+class SetTag {
+public:
+    virtual ~SetTag() = default;
+    virtual int size() = 0;
+    virtual bool isEmpty() = 0;
+};
+class QueueTag {
+public:
+    virtual ~QueueTag() = default;
+    virtual int size() = 0;
+    virtual bool isEmpty() = 0;
+};
+class MapTag {
+public:
+    virtual ~MapTag() = default;
+    virtual int size() = 0;
+    virtual bool isEmpty() = 0;
+};
+
 template <typename E>
-class Collection : public java::lang::Object, public java::lang::Iterable<E> {
+class Collection : public java::lang::Object, public java::lang::Iterable<E>,
+        public CollectionTag {
 public:
     virtual bool add(E value) = 0;
     virtual bool remove(java::lang::Object* value) = 0;

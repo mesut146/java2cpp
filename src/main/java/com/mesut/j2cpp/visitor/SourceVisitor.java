@@ -1520,9 +1520,19 @@ public class SourceVisitor extends ASTVisitor {
                     code.line("%s %s = nullptr;", code.ptr(type), name);
                     return false;
                 }
-                code.line("%s %s = dynamic_cast<%s>(", code.ptr(type), name, code.ptr(type));
+                String tag = Config.useMappers ? null : familyTag(type);
+                if (tag != null) {
+                    //List<?> etc: test/declare the non-template family tag so
+                    //Java's wildcard parameterization can match any element type
+                    code.line("%s %s = dynamic_cast<%s>(", tag, name, tag);
+                }
+                else {
+                    code.line("%s %s = dynamic_cast<%s>(", code.ptr(type), name,
+                            code.ptr(type));
+                }
                 n.getLeftOperand().accept(SourceVisitor.this);
                 code.write(");");
+                if (tag != null) includes.add("jre/java/util/Collection.h");
                 return false;
             }
         });
@@ -3130,6 +3140,37 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
+    //Java generics are invariant, so `o instanceof List<String>` would never
+    //match in C++. A wildcard/raw parameterization means "any element type";
+    //for the runtime collection families we test the non-template family tag
+    //instead (Map -> MapTag, and so on).
+    private static String familyTag(ITypeBinding target) {
+        if (target == null) return null;
+        String name = target.getErasure().getQualifiedName();
+        String tag;
+        switch (name) {
+            case "java.util.List": tag = "ListTag"; break;
+            case "java.util.Set": tag = "SetTag"; break;
+            case "java.util.Collection": tag = "CollectionTag"; break;
+            case "java.util.Queue":
+            case "java.util.Deque":
+            case "java.util.ArrayDeque":
+            case "java.util.LinkedList": tag = "QueueTag"; break;
+            case "java.util.Map": tag = "MapTag"; break;
+            default: return null;
+        }
+        ITypeBinding[] args = target.getTypeArguments();
+        if (args.length > 0) {
+            //a concrete parameterization (List<String>) is not invariant in C++;
+            //only tolerate wildcard/type-variable element types
+            for (ITypeBinding arg : args) {
+                if (!arg.isWildcardType() && !arg.isTypeVariable() && !arg.isCapture()) return null;
+            }
+        }
+        //a raw / wildcard parameterization: List<?>, List, Collection<?>...
+        return "java::util::" + tag + "*";
+    }
+
     @Override
     public boolean visit(InstanceofExpression node) {
         ITypeBinding target = node.getRightOperand().resolveBinding();
@@ -3137,6 +3178,14 @@ public class SourceVisitor extends ASTVisitor {
                 && !"java.lang.Object".equals(target.getQualifiedName())) {
             Logger.log(this.binding, "instanceof on a mapped type is not supported: " + node);
             write("false");
+            return false;
+        }
+        String tag = Config.useMappers ? null : familyTag(target);
+        if (tag != null) {
+            includes.add("jre/java/util/Collection.h");
+            write("(dynamic_cast<%s>(", tag);
+            node.getLeftOperand().accept(this);
+            write(") != nullptr)");
             return false;
         }
         code.write("(dynamic_cast<%s>(", code.ptr(target));

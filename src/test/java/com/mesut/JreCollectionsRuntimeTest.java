@@ -526,8 +526,21 @@ public class JreCollectionsRuntimeTest {
                     r += Collections.emptySet().size();
                     r += Collections.unmodifiableSet(ls).size();
                     r += Collections.unmodifiableCollection(nums).size();
+                    r += wildcardFamily(new ArrayList<String>());
+                    r += wildcardFamily(new HashSet<Integer>());
+                    r += wildcardFamily(new HashMap<String, Integer>());
+                    r += wildcardFamily("text");
 
                     return r;
+                }
+
+                static int wildcardFamily(Object o) {
+                    int n = 0;
+                    if (o instanceof List<?> l) n += l.size() + 1;
+                    if (o instanceof Set<?> s) n += s.size() + 2;
+                    if (o instanceof Map<?, ?> m) n += m.size() + 3;
+                    if (o instanceof Collection<?> c) n += c.size() + 4;
+                    return n;
                 }
             }
             """;

@@ -14,7 +14,7 @@ template <typename E> class ArrayList;
 template <typename E> class ListIterator;
 
 template <typename E>
-class List : public Collection<E> {
+class List : public Collection<E>, public ListTag, public QueueTag {
 public:
     virtual bool add(E value) override = 0;
     virtual void add(int index, E value) = 0;
