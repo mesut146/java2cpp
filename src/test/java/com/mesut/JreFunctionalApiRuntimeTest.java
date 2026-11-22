@@ -202,4 +202,102 @@ public class JreFunctionalApiRuntimeTest {
         assertEquals("C++ output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }
+
+    private static final String METHOD_REFERENCES = """
+            package v;
+            import java.util.*;
+            import java.util.function.*;
+            public class V {
+                interface Greeter { String greet(String name); }
+                static class Util {
+                    static int twice(int x) { return x * 2; }
+                    int addOne(int x) { return x + 1; }
+                    String upper(String s) { return s.toUpperCase(); }
+                }
+                static int test() {
+                    int r = 0;
+                    Function<Integer, Integer> twice = Util::twice;
+                    r += twice.apply(4);
+                    Util u = new Util();
+                    Function<Integer, Integer> addOne = u::addOne;
+                    r += addOne.apply(9);
+                    Function<String, String> upper = String::toUpperCase;
+                    r += upper.apply("ab").length();
+                    Greeter g = name -> "hi " + name;
+                    r += g.greet("xx").length();
+                    Supplier<List<String>> listFactory = ArrayList::new;
+                    List<String> made = listFactory.get();
+                    made.add("p");
+                    r += made.size();
+                    BiFunction<Integer, Integer, Integer> sum = Integer::sum;
+                    r += sum.apply(2, 3);
+                    Consumer<String> sink = s -> {};
+                    sink.accept("x");
+                    Predicate<String> blank = String::isBlank;
+                    r += blank.test(" ") ? 1 : 0;
+
+                    List<String> ws = new ArrayList<>(Arrays.asList("bb", "a", "ccc"));
+                    Collections.sort(ws);
+                    r += ws.get(0).length();
+                    ws.removeIf(String::isEmpty);
+                    r += ws.size();
+                    ws.forEach(s -> System.out.print(""));
+                    for (String w : ws) r += w.length();
+
+                    Map<String, Integer> lens = new HashMap<>();
+                    for (String w : ws) lens.computeIfAbsent(w, k -> k.length());
+                    r += lens.size() + lens.get("bb");
+
+                    int[] nums = {1, 2, 3, 4};
+                    int even = 0;
+                    for (int n : nums) if (n % 2 == 0) even += n;
+                    r += even;
+                    r += Arrays.stream(nums).sum();
+                    return r;
+                }
+            }
+            """;
+
+    private static final String METHOD_REFERENCES_MAIN = """
+            #include "common.h"
+            #include "v/V.h"
+            #include <cstdio>
+            int main(){
+                printf("%d\\n", v::V::test());
+                return 0;
+            }
+            """;
+
+    @Test
+    public void methodReferencesAndStreamsMatchJvm() throws Exception {
+        Path javaSrc = Files.createTempDirectory("j2cpp-jremref-javasrc");
+        Files.createDirectories(javaSrc.resolve("v"));
+        Path file = javaSrc.resolve("v/V.java");
+        Files.write(file, METHOD_REFERENCES.getBytes(StandardCharsets.UTF_8));
+        String runner = """
+                package v;
+                public class Runner {
+                    public static void main(String[] a) {
+                        System.out.println(V.test());
+                    }
+                }
+                """;
+        Files.write(javaSrc.resolve("v/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
+        Path classes = Files.createTempDirectory("j2cpp-jremref-classes");
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, "-d", classes.toString(), file.toString(),
+                        javaSrc.resolve("v/Runner.java").toString()));
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "v.Runner")
+                .redirectErrorStream(true).start();
+        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(METHOD_REFERENCES, "v", "V", "jremref");
+        CppTestSupport.compile(out, compiler, "src/v/V.cpp", METHOD_REFERENCES_MAIN, "jremref_test")
+                .assertOk("JRE method reference test");
+        CppTestSupport.RunResult actual = CppTestSupport.runMerged(out.resolve("jremref_test"));
+        actual.assertOk("JRE method reference test");
+        assertEquals("C++ output must match JVM:\n" + actual.output,
+                expected, actual.output.trim());
+    }
 }

@@ -109,6 +109,41 @@ template <typename T> int hashElement(std::vector<T>* values) {
 template <typename T> inline int hashElement(T* p) { return p ? p->hashCode() : 0; }
 } //namespace arraydetail
 
+//minimal IntStream used by Arrays.stream
+class IntStream {
+    std::vector<int> values_;
+public:
+    explicit IntStream(std::vector<int>* values) {
+        if (values) values_ = *values;
+    }
+    int sum() {
+        int total = 0;
+        for (int value : values_) total += value;
+        return total;
+    }
+    long count() { return static_cast<long>(values_.size()); }
+    double average() {
+        if (values_.empty()) return 0.0;
+        return static_cast<double>(sum()) / values_.size();
+    }
+    int min() {
+        int best = 0;
+        for (size_t i = 0; i < values_.size(); ++i) {
+            if (i == 0 || values_[i] < best) best = values_[i];
+        }
+        return best;
+    }
+    int max() {
+        int best = 0;
+        for (size_t i = 0; i < values_.size(); ++i) {
+            if (i == 0 || values_[i] > best) best = values_[i];
+        }
+        return best;
+    }
+    int sumOrZero() { return sum(); }
+    bool isEmpty() { return values_.empty(); }
+};
+
 class Arrays {
 public:
     template <typename T>
@@ -216,6 +251,12 @@ public:
 
     template <typename T>
     static java::lang::String* deepToString(std::vector<T>* values) { return toString(values); }
+
+    //Arrays.stream(int[]) is the common form; other element types iterate via a
+    //plain vector copy so generated sum()/count() calls still compile
+    static IntStream* stream(std::vector<int>* values) { return new IntStream(values); }
+    template <typename T>
+    static std::vector<T>* stream(std::vector<T>* values) { return values; }
 };
 
 }//namespace util

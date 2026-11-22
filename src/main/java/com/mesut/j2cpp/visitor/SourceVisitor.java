@@ -2278,6 +2278,245 @@ public class SourceVisitor extends ASTVisitor {
         return out.toString();
     }
 
+    //method references have no C++ equivalent storable in an interface
+    //pointer, so generate a named functor forwarding to the target, like a
+    //lambda. Bound receivers (instance::method) are captured by the functor.
+    @Override
+    public boolean visit(ExpressionMethodReference node) {
+        IMethodBinding target = node.resolveMethodBinding();
+        if (target == null) {
+            Logger.log(this.binding, "method reference is unresolved: " + node);
+            write("nullptr");
+            return false;
+        }
+        ITypeBinding owner = target.getDeclaringClass();
+        String ownerText = owner == null ? node.getExpression().toString() : code.str(owner);
+        if (Modifier.isStatic(target.getModifiers()) || isTypeExpression(node.getExpression())) {
+            emitMethodReference(node, target, ownerText, null, null);
+        }
+        else {
+            ITypeBinding receiver = node.getExpression().resolveTypeBinding();
+            Code saved = code;
+            code = new Code();
+            node.getExpression().accept(this);
+            String receiverText = code.toString();
+            code = saved;
+            emitMethodReference(node, target, ownerText, receiverText,
+                    receiver == null ? "java::lang::Object*" : code.ptr(receiver));
+        }
+        return false;
+    }
+
+    @Override
+    public boolean visit(TypeMethodReference node) {
+        IMethodBinding target = node.resolveMethodBinding();
+        if (target == null) {
+            Logger.log(this.binding, "method reference is unresolved: " + node);
+            write("nullptr");
+            return false;
+        }
+        ITypeBinding owner = target.getDeclaringClass();
+        emitMethodReference(node, target,
+                owner == null ? node.getType().toString() : code.str(owner), null, null);
+        return false;
+    }
+
+    @Override
+    public boolean visit(SuperMethodReference node) {
+        Logger.log(this.binding, "super method reference is not supported: " + node);
+        write("nullptr");
+        return false;
+    }
+
+    @Override
+    public boolean visit(CreationReference node) {
+        ITypeBinding created = node.getType().resolveBinding();
+        ITypeBinding iface = node.resolveTypeBinding();
+        IMethodBinding sam = iface == null ? null : iface.getFunctionalInterfaceMethod();
+        if (created == null || sam == null) {
+            write("nullptr");
+            return false;
+        }
+        addTypeInclude(created);
+        addTypeInclude(iface);
+        String name = "Lambda" + (lambdaCnt++);
+        ITypeBinding[] samParams = sam.getParameterTypes();
+        boolean samVoid = "void".equals(sam.getReturnType().getName());
+        String ns = packageNamespace();
+        String createdType = constructionType(created, iface, sam.getReturnType());
+
+        StringBuilder decl = new StringBuilder();
+        if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
+        decl.append("struct ").append(name).append(" : public ")
+                .append(functionalInterfaceType(iface)).append(" {\n");
+        decl.append("    ").append(name).append("() {}\n");
+        decl.append("    ").append(samVoid ? "void" : code.ptr(sam.getReturnType()))
+                .append(" ").append(Mapper.instance.mapMethodName(sam.getName())).append("(");
+        for (int i = 0; i < samParams.length; i++) {
+            if (i > 0) decl.append(", ");
+            decl.append(code.ptr(samParams[i])).append(" p").append(i);
+        }
+        decl.append(") {\n        ");
+        if (!samVoid) decl.append("return ");
+        decl.append("new ").append(createdType).append("(");
+        for (int i = 0; i < samParams.length; i++) {
+            if (i > 0) decl.append(", ");
+            decl.append("p").append(i);
+        }
+        decl.append(");\n    }\n};\n");
+        if (!ns.isEmpty()) decl.append("}\n");
+        decl.append("\n");
+        anonyDecls.append(decl);
+        write("new %s()", name);
+        return false;
+    }
+
+    //ArrayList::new targeting Supplier<List<String>> creates an ArrayList<String>;
+    //a raw created type takes the SAM return type's arguments
+    private String constructionType(ITypeBinding created, ITypeBinding iface,
+            ITypeBinding samReturn) {
+        String text = code.ptr(created);
+        if (!text.endsWith("*")) return text;
+        if (text.substring(0, text.length() - 1).indexOf('<') >= 0) return text;
+        ITypeBinding declaration = created.getTypeDeclaration();
+        ITypeBinding[] params = declaration == null ? new ITypeBinding[0]
+                : declaration.getTypeParameters();
+        //the target's SAM return type is the constructed value; fall back to the
+        //functional interface's own arguments for shapes like Function<T,T>
+        ITypeBinding[] args = samReturn == null ? new ITypeBinding[0]
+                : samReturn.getTypeArguments();
+        if (args.length != params.length) {
+            args = iface == null ? new ITypeBinding[0] : iface.getTypeArguments();
+        }
+        if (args.length != params.length) return text;
+        String base = text.substring(0, text.length() - 1);
+        StringBuilder out = new StringBuilder(base).append('<');
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) out.append(", ");
+            out.append(code.ptr(args[i]));
+        }
+        return out.append(">").toString();
+    }
+
+    private String packageNamespace() {
+        if (cu == null || cu.getPackage() == null) return "";
+        return cu.getPackage().getName().toString().replace('.', ':');
+    }
+
+    //bindText/bindType are non-null for a captured receiver (instance::method)
+    private void emitMethodReference(MethodReference node, IMethodBinding target,
+            String ownerText, String bindText, String bindType) {
+        ITypeBinding iface = node.resolveTypeBinding();
+        IMethodBinding sam = iface == null ? null : iface.getFunctionalInterfaceMethod();
+        if (sam == null) {
+            write("nullptr");
+            return;
+        }
+        addTypeInclude(iface);
+        ITypeBinding[] samParams = sam.getParameterTypes();
+        ITypeBinding[] targetParams = target.getParameterTypes();
+        boolean targetStatic = Modifier.isStatic(target.getModifiers());
+        boolean bound = bindText != null;
+        int offset = targetStatic || bound ? 0 : 1;
+        if (samParams.length != targetParams.length + offset) {
+            Logger.log(this.binding, "method reference arity is not supported: " + node);
+            write("nullptr");
+            return;
+        }
+        String name = "Lambda" + (lambdaCnt++);
+        String samName = Mapper.instance.mapMethodName(sam.getName());
+        String targetName = Mapper.instance.mapMethodName(target.getName());
+        boolean samVoid = "void".equals(sam.getReturnType().getName());
+        String ns = packageNamespace();
+
+        StringBuilder decl = new StringBuilder();
+        if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
+        decl.append("struct ").append(name).append(" : public ")
+                .append(functionalInterfaceType(iface)).append(" {\n");
+        if (bound) {
+            decl.append("    ").append(bindType).append(" _recv;\n");
+            decl.append("    ").append(name).append("(").append(bindType)
+                    .append(" _recv) : _recv(_recv) {}\n");
+        }
+        else {
+            decl.append("    ").append(name).append("() {}\n");
+        }
+        decl.append("    ").append(samVoid ? "void" : code.ptr(sam.getReturnType()))
+                .append(" ").append(samName).append("(");
+        for (int i = 0; i < samParams.length; i++) {
+            if (i > 0) decl.append(", ");
+            decl.append(code.ptr(samParams[i])).append(" p").append(i);
+        }
+        decl.append(") {\n");
+        String call = targetStatic ? ownerText + "::" + targetName
+                : bound ? "_recv->" + targetName : "p0->" + targetName;
+        StringBuilder arguments = new StringBuilder();
+        for (int i = 0; i < targetParams.length; i++) {
+            if (i > 0) arguments.append(", ");
+            int parameter = i + offset;
+            arguments.append(functorArgument(samParams[parameter], targetParams[i],
+                    "p" + parameter));
+        }
+        String invocation = call + "(" + arguments + ")";
+        boolean targetVoid = "void".equals(target.getReturnType().getName());
+        if (!samVoid) {
+            decl.append("        return ").append(functorResult(target.getReturnType(),
+                    sam.getReturnType(), targetVoid ? "nullptr" : invocation)).append(";\n");
+        }
+        else {
+            decl.append("        ").append(invocation).append(";\n");
+        }
+        decl.append("    }\n};\n");
+        if (!ns.isEmpty()) decl.append("}\n");
+        decl.append("\n");
+        anonyDecls.append(decl);
+        if (bound) write("new %s(%s)", name, bindText);
+        else write("new %s()", name);
+    }
+
+    //SAM parameter type vs target parameter type: unbox a boxed argument when
+    //the target takes a primitive, or box a primitive when the target takes a
+    //wrapper (the common Function<Integer,Integer> Integer::sum case)
+    private String functorArgument(ITypeBinding samType, ITypeBinding targetType,
+            String expression) {
+        if (samType == null || targetType == null) return expression;
+        if (targetType.isPrimitive() && !samType.isPrimitive() && !samType.isTypeVariable()) {
+            String name = targetType.getName();
+            if ("boolean".equals(name)) return expression + "->booleanValue()";
+            if ("char".equals(name)) return expression + "->charValue()";
+            return expression + "->" + name + "Value()";
+        }
+        if (!targetType.isPrimitive() && samType.isPrimitive()) {
+            String wrapper = wrapperName(samType.getName());
+            if (wrapper != null) {
+                includes.add(wrapperHeader(wrapper));
+                return "new java::lang::" + wrapper + "(" + expression + ")";
+            }
+        }
+        return expression;
+    }
+
+    private String functorResult(ITypeBinding targetReturn, ITypeBinding samReturn,
+            String call) {
+        if (targetReturn == null || samReturn == null) return call;
+        if (targetReturn.isPrimitive() && !samReturn.isPrimitive()
+                && !samReturn.isTypeVariable()) {
+            String wrapper = wrapperName(targetReturn.getName());
+            if (wrapper != null) {
+                includes.add(wrapperHeader(wrapper));
+                return "new java::lang::" + wrapper + "(" + call + ")";
+            }
+            return call;
+        }
+        if (!targetReturn.isPrimitive() && samReturn.isPrimitive()) {
+            String name = targetReturn.getName();
+            if ("boolean".equals(name)) return call + "->booleanValue()";
+            if ("char".equals(name)) return call + "->charValue()";
+            return call + "->" + name + "Value()";
+        }
+        return call;
+    }
+
     private List<IVariableBinding> collectLambdaCaptures(LambdaExpression node) {
         Set<IVariableBinding> declared = new HashSet<>();
         for (Object p : node.parameters()) {
