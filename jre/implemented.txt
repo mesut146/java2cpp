@@ -40,6 +40,14 @@ java.util.Arrays
 java.util.Objects
 java.util.Optional
 java.util.Comparator
+java.util.Queue
+java.util.Deque
+java.util.ArrayDeque
+java.util.LinkedList
+java.util.LinkedHashMap
+java.util.LinkedHashSet
+java.util.TreeMap
+java.util.TreeSet
 java.util.Collections
 java.util.Random
 java.util.UUID

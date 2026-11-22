@@ -1,0 +1,17 @@
+#pragma once
+
+#include "jre/java/util/HashMap.h"
+
+namespace java{
+namespace util{
+
+//LinkedHashMap preserves insertion order. MapImpl already stores entries in a
+//vector and only appends new keys, so the base class provides the contract.
+template <typename K, typename V>
+class LinkedHashMap : public HashMap<K, V> {
+public:
+    LinkedHashMap() : HashMap<K, V>() {}
+};
+
+}//namespace util
+}//namespace java

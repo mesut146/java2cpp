@@ -8,6 +8,7 @@
 #include "jre/java/util/ArrayList.h"
 #include "jre/java/util/Collection.h"
 #include "jre/java/util/Comparator.h"
+#include "jre/java/util/ReverseComparator.h"
 #include "jre/java/util/HashMap.h"
 #include "jre/java/util/HashSet.h"
 #include "jre/java/util/List.h"
@@ -243,6 +244,11 @@ public:
     static Collection<T>* unmodifiableCollection(Collection<T>* collection) { return collection; }
     template <typename K, typename V>
     static Map<K, V>* unmodifiableMap(Map<K, V>* map) { return map; }
+
+    template <typename T>
+    static Comparator<T>* reverseOrder() { return new ReverseComparator<T>(); }
+    template <typename T>
+    static Comparator<T>* reverseOrder(Comparator<T>* inner) { return new ReverseComparator<T>(); }
     template <typename T>
     static List<T>* synchronizedList(List<T>* list) { return list; }
     template <typename T>

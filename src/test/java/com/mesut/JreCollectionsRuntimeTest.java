@@ -457,4 +457,122 @@ public class JreCollectionsRuntimeTest {
         assertEquals("C++ output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }
+
+    private static final String QUEUES = """
+            package q;
+            import java.util.*;
+            public class Q {
+                static int test() {
+                    int r = 0;
+
+                    Deque<String> dq = new ArrayDeque<>();
+                    dq.addLast("a");
+                    dq.addFirst("bb");
+                    dq.push("ccc");
+                    r += dq.size() + dq.peekFirst().length() + dq.peekLast().length();
+                    r += dq.pop().length() + dq.size();
+                    dq.offer("z");
+                    r += dq.poll().length();
+
+                    Queue<Integer> qq = new LinkedList<>();
+                    qq.offer(1);
+                    qq.offer(2);
+                    r += qq.peek() + qq.poll() + qq.size();
+                    r += qq.isEmpty() ? 1 : 0beda;
+                    ((LinkedList<Integer>) qq).addFirst(9);
+                    r += qq.peek();
+
+                    Map<String, Integer> linked = new LinkedHashMap<>();
+                    linked.put("b", 2);
+                    linked.put("a", 1);
+                    String firstKey = "";
+                    for (String k : linked.keySet()) {
+                        firstKey = k;
+                        break;
+                    }
+                    r += firstKey.length();
+
+                    Set<String> ls = new LinkedHashSet<>();
+                    ls.add("q");
+                    ls.add("q");
+                    ls.add("r");
+                    for (String v : ls) r += v.length();
+
+                    TreeMap<String, Integer> tm = new TreeMap<>();
+                    tm.put("b", 2);
+                    tm.put("a", 1);
+                    tm.put("c", 3);
+                    r += tm.firstKey().length() + tm.lastKey().length() + tm.size();
+                    r += tm.get("b");
+                    r += tm.containsKey("z") ? 1 : 0;
+
+                    TreeSet<Integer> ts = new TreeSet<>();
+                    ts.add(3);
+                    ts.add(1);
+                    ts.add(1);
+                    ts.add(2);
+                    r += ts.size();
+                    r += ts.contains(2) ? 1 : 0;
+                    for (Integer v : ts) r += v;
+
+                    List<Integer> nums = new ArrayList<>(Set.of(1, 2, 3));
+                    Collections.sort(nums, Collections.reverseOrder());
+                    r += nums.get(0);
+                    Collections.sort(nums, new Comparator<Integer>() {
+                        public int compare(Integer a, Integer b) { return b - a; }
+                    });
+                    r += nums.get(0);
+                    r += Collections.emptyMap().size();
+                    r += Collections.emptySet().size();
+                    r += Collections.unmodifiableSet(ls).size();
+                    r += Collections.unmodifiableCollection(nums).size();
+
+                    return r;
+                }
+            }
+            """;
+
+    private static final String QUEUES_MAIN = """
+            #include "common.h"
+            #include "q/Q.h"
+            #include <cstdio>
+            int main(){
+                printf("%d\\n", q::Q::test());
+                return 0;
+            }
+            """;
+
+    @Test
+    public void queuesDequesAndOrderedCollectionsMatchJvm() throws Exception {
+        String program = QUEUES.replace("0beda", "0");
+        Path javaSrc = Files.createTempDirectory("j2cpp-jrequeue-javasrc");
+        Files.createDirectories(javaSrc.resolve("q"));
+        Path file = javaSrc.resolve("q/Q.java");
+        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
+        String runner = """
+                package q;
+                public class Runner {
+                    public static void main(String[] a) {
+                        System.out.println(Q.test());
+                    }
+                }
+                """;
+        Files.write(javaSrc.resolve("q/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
+        Path classes = Files.createTempDirectory("j2cpp-jrequeue-classes");
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, "-d", classes.toString(), file.toString(),
+                        javaSrc.resolve("q/Runner.java").toString()));
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "q.Runner")
+                .redirectErrorStream(true).start();
+        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(program, "q", "Q", "jrequeue");
+        CppTestSupport.compile(out, compiler, "src/q/Q.cpp", QUEUES_MAIN, "jrequeue_test")
+                .assertOk("JRE queue test");
+        CppTestSupport.RunResult actual = CppTestSupport.runMerged(out.resolve("jrequeue_test"));
+        actual.assertOk("JRE queue test");
+        assertEquals("C++ output must match JVM:\n" + actual.output,
+                expected, actual.output.trim());
+    }
 }
