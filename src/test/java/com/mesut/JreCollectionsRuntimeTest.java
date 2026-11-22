@@ -378,4 +378,83 @@ public class JreCollectionsRuntimeTest {
         assertEquals("C++ output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }
+
+    private static final String FACTORIES = """
+            package p;
+            import java.util.*;
+            public class P {
+                static int test() {
+                    int r = 0;
+                    List<String> a = List.of("x", "y", "z");
+                    r += a.size() + a.get(0).length();
+                    r += List.of().size();
+                    List<Integer> c = List.of(1, 2);
+                    r += c.get(1);
+                    Set<String> s = Set.of("q", "r");
+                    r += s.size() + (s.contains("q") ? 1 : 0);
+                    r += Set.of().size();
+                    Map<String, Integer> m = Map.of("a", 1, "b", 2);
+                    r += m.size() + m.get("a") + (m.containsKey("b") ? 1 : 0);
+                    r += Map.of().size();
+                    r += List.copyOf(a).size();
+                    r += Set.copyOf(s).size();
+                    r += Map.copyOf(m).size();
+                    List<String> mutable = new ArrayList<>(a);
+                    mutable.add("w");
+                    r += mutable.size();
+                    r += Boolean.TRUE.booleanValue() ? 1 : 0;
+                    r += Boolean.FALSE.booleanValue() ? 1 : 0;
+                    r += Objects.requireNonNull("v", "msg").length();
+                    r += Objects.requireNonNull(Integer.valueOf(3), "num");
+                    r += Objects.hash("a", "b");
+                    r += Objects.hashCode("a");
+                    r += Arrays.asList("m", "n").size();
+                    r += Arrays.asList(1, 2, 3).size();
+                    return r;
+                }
+            }
+            """;
+
+    private static final String FACTORIES_MAIN = """
+            #include "common.h"
+            #include "p/P.h"
+            #include <cstdio>
+            int main(){
+                printf("%d\\n", p::P::test());
+                return 0;
+            }
+            """;
+
+    @Test
+    public void collectionFactoriesAndBoxedConstantsMatchJvm() throws Exception {
+        Path javaSrc = Files.createTempDirectory("j2cpp-jrefact-javasrc");
+        Files.createDirectories(javaSrc.resolve("p"));
+        Path file = javaSrc.resolve("p/P.java");
+        Files.write(file, FACTORIES.getBytes(StandardCharsets.UTF_8));
+        String runner = """
+                package p;
+                public class Runner {
+                    public static void main(String[] a) {
+                        System.out.println(P.test());
+                    }
+                }
+                """;
+        Files.write(javaSrc.resolve("p/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
+        Path classes = Files.createTempDirectory("j2cpp-jrefact-classes");
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, "-d", classes.toString(), file.toString(),
+                        javaSrc.resolve("p/Runner.java").toString()));
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "p.Runner")
+                .redirectErrorStream(true).start();
+        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(FACTORIES, "p", "P", "jrefact");
+        CppTestSupport.compile(out, compiler, "src/p/P.cpp", FACTORIES_MAIN, "jrefact_test")
+                .assertOk("JRE factories test");
+        CppTestSupport.RunResult actual = CppTestSupport.runMerged(out.resolve("jrefact_test"));
+        actual.assertOk("JRE factories test");
+        assertEquals("C++ output must match JVM:\n" + actual.output,
+                expected, actual.output.trim());
+    }
 }

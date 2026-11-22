@@ -11,6 +11,11 @@ class ArrayList : public List<E> {
     std::vector<E> values_;
 public:
     ArrayList() {}
+    explicit ArrayList(Collection<E>* values) {
+        if (values) {
+            for (int i = 0; i < values->size(); ++i) values_.push_back(values->get(i));
+        }
+    }
 
     bool add(E value) override { values_.push_back(value); return true; }
     void add(int index, E value) override {
@@ -82,6 +87,15 @@ List<E>* List<E>::subList(int from, int to) {
     if (from < 0) from = 0;
     if (to > size()) to = size();
     for (int i = from; i < to; ++i) result->add(get(i));
+    return result;
+}
+
+template <typename E>
+List<E>* List<E>::copyOf(Collection<E>* values) {
+    List<E>* result = new ArrayList<E>();
+    if (values) {
+        for (int i = 0; i < values->size(); ++i) result->add(values->get(i));
+    }
     return result;
 }
 

@@ -6,11 +6,16 @@
 #include "common.h"
 #include "jre/java/lang/Object.h"
 #include "jre/java/lang/String.h"
+#include "jre/java/util/ArrayList.h"
 #include "jre/java/util/Collection.h"
+#include "jre/java/util/HashSet.h"
 #include "jre/java/util/Set.h"
 
 namespace java{
 namespace util{
+
+template <typename K, typename V>
+class Map;
 
 //Map.Entry<K,V>; nested Java types use an underscore in generated names
 template <typename K, typename V>
@@ -114,7 +119,203 @@ public:
         else remove(key);
         return merged;
     }
+
+    //Java 9 Map.of/copyOf; the implementation is right below so the
+    //definitions are visible whenever only Map.h is included
+    static Map<K, V>* of();
+    static Map<K, V>* of(K k1, V v1);
+    static Map<K, V>* of(K k1, V v1, K k2, V v2);
+    static Map<K, V>* of(K k1, V v1, K k2, V v2, K k3, V v3);
+    static Map<K, V>* of(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4);
+    static Map<K, V>* of(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4,
+            K k5, V v5);
+    static Map<K, V>* of(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4,
+            K k5, V v5, K k6, V v6);
+    static Map<K, V>* copyOf(Map<K, V>* map);
 };
+
+//straightforward Java Map implementation used by HashMap and the factories
+template <typename K, typename V>
+class MapImpl : public Map<K, V> {
+    std::vector<std::pair<K, V>> entries_;
+
+    bool same(java::lang::Object* a, java::lang::Object* b) {
+        if (a == nullptr || b == nullptr) return a == b;
+        return a->equals(b);
+    }
+
+public:
+    V put(K key, V value) override {
+        for (auto& entry : entries_) {
+            if (same(entry.first, key)) {
+                V old = entry.second;
+                entry.second = value;
+                return old;
+            }
+        }
+        entries_.emplace_back(key, value);
+        return V();
+    }
+
+    V get(java::lang::Object* key) override {
+        for (auto& entry : entries_) {
+            if (same(entry.first, key)) return entry.second;
+        }
+        return V();
+    }
+
+    V getOrDefault(java::lang::Object* key, V fallback) override {
+        for (auto& entry : entries_) {
+            if (same(entry.first, key)) return entry.second;
+        }
+        return fallback;
+    }
+
+    V putIfAbsent(K key, V value) override {
+        for (auto& entry : entries_) {
+            if (same(entry.first, key)) return entry.second;
+        }
+        entries_.emplace_back(key, value);
+        return V();
+    }
+
+    V remove(java::lang::Object* key) override {
+        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+            if (same(it->first, key)) {
+                V old = it->second;
+                entries_.erase(it);
+                return old;
+            }
+        }
+        return V();
+    }
+
+    bool remove(java::lang::Object* key, java::lang::Object* value) override {
+        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+            if (same(it->first, key) && same(it->second, value)) {
+                entries_.erase(it);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool containsKey(java::lang::Object* key) override {
+        for (auto& entry : entries_) if (same(entry.first, key)) return true;
+        return false;
+    }
+
+    bool containsValue(java::lang::Object* value) override {
+        for (auto& entry : entries_) if (same(entry.second, value)) return true;
+        return false;
+    }
+
+    int size() override { return static_cast<int>(entries_.size()); }
+    bool isEmpty() override { return entries_.empty(); }
+    void clear() override { entries_.clear(); }
+
+    Set<K>* keySet() override {
+        Set<K>* keys = new HashSet<K>();
+        for (auto& entry : entries_) keys->add(entry.first);
+        return keys;
+    }
+
+    Collection<V>* values() override {
+        Collection<V>* result = new ArrayList<V>();
+        for (auto& entry : entries_) result->add(entry.second);
+        return result;
+    }
+
+    Set<Map_Entry<K, V>*>* entrySet() override {
+        Set<Map_Entry<K, V>*>* result = new HashSet<Map_Entry<K, V>*>();
+        for (auto& entry : entries_) {
+            result->add(new Map_Entry<K, V>(entry.first, entry.second));
+        }
+        return result;
+    }
+
+    std::vector<std::pair<K, V>>& entries() override { return entries_; }
+};
+
+//HashMap is the public concrete name; MapImpl carries the storage so the
+//Java 9 factories can construct it from this header alone
+template <typename K, typename V>
+class HashMap : public MapImpl<K, V> {
+public:
+    HashMap() : MapImpl<K, V>() {}
+};
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of() { return new HashMap<K, V>(); }
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of(K k1, V v1) {
+    Map<K, V>* map = of();
+    map->put(k1, v1);
+    return map;
+}
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of(K k1, V v1, K k2, V v2) {
+    Map<K, V>* map = of();
+    map->put(k1, v1);
+    map->put(k2, v2);
+    return map;
+}
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of(K k1, V v1, K k2, V v2, K k3, V v3) {
+    Map<K, V>* map = of();
+    map->put(k1, v1);
+    map->put(k2, v2);
+    map->put(k3, v3);
+    return map;
+}
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of(K k1, V v1, K k2, V v2, K k3, V v3,
+        K k4, V v4) {
+    Map<K, V>* map = of();
+    map->put(k1, v1);
+    map->put(k2, v2);
+    map->put(k3, v3);
+    map->put(k4, v4);
+    return map;
+}
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of(K k1, V v1, K k2, V v2, K k3, V v3,
+        K k4, V v4, K k5, V v5) {
+    Map<K, V>* map = of();
+    map->put(k1, v1);
+    map->put(k2, v2);
+    map->put(k3, v3);
+    map->put(k4, v4);
+    map->put(k5, v5);
+    return map;
+}
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::of(K k1, V v1, K k2, V v2, K k3, V v3,
+        K k4, V v4, K k5, V v5, K k6, V v6) {
+    Map<K, V>* map = of();
+    map->put(k1, v1);
+    map->put(k2, v2);
+    map->put(k3, v3);
+    map->put(k4, v4);
+    map->put(k5, v5);
+    map->put(k6, v6);
+    return map;
+}
+
+template <typename K, typename V>
+Map<K, V>* Map<K, V>::copyOf(Map<K, V>* source) {
+    Map<K, V>* result = of();
+    if (source) {
+        for (auto& entry : source->entries()) result->put(entry.first, entry.second);
+    }
+    return result;
+}
 
 }//namespace util
 }//namespace java

@@ -11,8 +11,9 @@ namespace lang{
 class Boolean : public Object, public Comparable<Boolean*> {
     bool value_;
 public:
-    static constexpr bool TRUE = true;
-    static constexpr bool FALSE = false;
+    //Java exposes these as boxed Boolean constants; keep them pointers too
+    static Boolean* TRUE;
+    static Boolean* FALSE;
 
     explicit Boolean(bool v) : value_(v) {}
     explicit Boolean(String* s) : value_(parseBoolean(s)) {}
@@ -40,6 +41,9 @@ public:
     static bool logicalXor(bool a, bool b) { return a != b; }
     static int hashCode(bool v) { return v ? 1231 : 1237; }
 };
+
+inline Boolean* Boolean::TRUE = new Boolean(true);
+inline Boolean* Boolean::FALSE = new Boolean(false);
 
 }//namespace lang
 }//namespace java

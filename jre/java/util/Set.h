@@ -28,7 +28,15 @@ public:
 
     E operator[](int index) { return get(index); }
     E at(int index) { return get(index); }
+
+    //Java 9 Set.of/copyOf; defined out of line in HashSet.h
+    template <typename... Args>
+    static Set<E>* of(Args... args);
+    static Set<E>* copyOf(Collection<E>* values);
 };
 
 }//namespace util
 }//namespace java
+
+//Set::of/copyOf are defined in HashSet.h
+#include "jre/java/util/HashSet.h"

@@ -9,6 +9,8 @@
 namespace java{
 namespace util{
 
+template <typename E> class ArrayList;
+
 template <typename E>
 class List : public Collection<E>, public Iterator {
     size_t cursor_ = 0;
@@ -53,6 +55,15 @@ public:
         for (int i = 0; i < size(); ++i) set(i, op->apply(get(i)));
     }
 
+    //Java 9 List.of/copyOf; defined in ArrayList.h where ArrayList is complete
+    template <typename... Args>
+    static List<E>* of(Args... args) {
+        List<E>* list = new ArrayList<E>();
+        (list->add(static_cast<E>(args)), ...);
+        return list;
+    }
+    static List<E>* copyOf(Collection<E>* values);
+
     //defined in ArrayList.h, which knows how to build a concrete list
     List<E>* subList(int from, int to);
 
@@ -68,3 +79,6 @@ public:
 
 }//namespace util
 }//namespace java
+
+//of()/copyOf() need the concrete implementation
+#include "jre/java/util/ArrayList.h"

@@ -2677,7 +2677,7 @@ public class SourceVisitor extends ASTVisitor {
                 //wrap the trailing arguments into the array the callee expects
                 ITypeBinding element = paramTypes[i].getElementType();
                 write("new std::vector<%s>{", code.ptr(element));
-                boolean objectVarargs = element != null
+                boolean objectVarargs = Config.useMappers && element != null
                         && "java.lang.Object".equals(element.getQualifiedName());
                 for (int j = fixed; j < list.size(); j++) {
                     if (j > fixed) write(", ");
@@ -3172,6 +3172,11 @@ public class SourceVisitor extends ASTVisitor {
         ITypeBinding[] params = binding.getMethodDeclaration().getTypeParameters();
         ITypeBinding[] args = binding.getTypeArguments();
         if (params.length == 0 || params.length != args.length) return;
+        //on a generic class the qualifier already carries the type arguments
+        //(List<String*>::of()), so C++ needs no explicit method arguments here
+        ITypeBinding decl = binding.getDeclaringClass();
+        ITypeBinding declDecl = decl == null ? null : decl.getTypeDeclaration();
+        if (declDecl != null && declDecl.getTypeParameters().length > 0) return;
         //C++ deduces template arguments from the parameters; only methods whose
         //type parameters never occur there (Collections.emptyList()) need them
         for (ITypeBinding param : binding.getMethodDeclaration().getParameterTypes()) {

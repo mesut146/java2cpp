@@ -40,3 +40,26 @@ public:
 
 }//namespace util
 }//namespace java
+
+namespace java{
+namespace util{
+
+template <typename E>
+template <typename... Args>
+Set<E>* Set<E>::of(Args... args) {
+    Set<E>* set = new HashSet<E>();
+    (set->add(static_cast<E>(args)), ...);
+    return set;
+}
+
+template <typename E>
+Set<E>* Set<E>::copyOf(Collection<E>* values) {
+    Set<E>* set = new HashSet<E>();
+    if (values) {
+        for (int i = 0; i < values->size(); ++i) set->add(values->get(i));
+    }
+    return set;
+}
+
+}//namespace util
+}//namespace java
