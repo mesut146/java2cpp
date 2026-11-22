@@ -1,5 +1,6 @@
 #pragma once
 
+#include <initializer_list>
 #include <vector>
 #include "common.h"
 #include "jre/java/lang/Object.h"
@@ -10,10 +11,10 @@ namespace java{
 namespace util{
 
 template <typename E> class ArrayList;
+template <typename E> class ListIterator;
 
 template <typename E>
-class List : public Collection<E>, public Iterator {
-    size_t cursor_ = 0;
+class List : public Collection<E> {
 public:
     virtual bool add(E value) override = 0;
     virtual void add(int index, E value) = 0;
@@ -29,11 +30,13 @@ public:
     virtual bool contains(java::lang::Object* value) override {
         return indexOf(value) >= 0;
     }
-    virtual int indexOf(java::lang::Object* value) override = 0;
-    virtual int lastIndexOf(java::lang::Object* value) override = 0;
+    virtual int indexOf(java::lang::Object* value) = 0;
+    virtual int lastIndexOf(java::lang::Object* value) = 0;
     virtual std::vector<E>* toArray(std::vector<E>* target) override = 0;
     virtual void clear() override = 0;
-    virtual java::util::Iterator* iterator() override { return this; }
+
+    //defined after ListIterator so it is complete
+    java::util::Iterator* iterator() override;
 
     //default methods; templated so generated lambdas with narrowed
     //parameters still bind (Comparator<? super E>, UnaryOperator<E>)
@@ -56,10 +59,12 @@ public:
     }
 
     //Java 9 List.of/copyOf; defined in ArrayList.h where ArrayList is complete
-    template <typename... Args>
-    static List<E>* of(Args... args) {
-        List<E>* list = new ArrayList<E>();
-        (list->add(static_cast<E>(args)), ...);
+    static List<E>* of();
+    template <typename First, typename... Rest>
+    static List<E>* of(First first, Rest... rest) {
+        List<E>* list = of();
+        list->add(static_cast<E>(first));
+        (list->add(static_cast<E>(rest)), ...);
         return list;
     }
     static List<E>* copyOf(Collection<E>* values);
@@ -67,15 +72,30 @@ public:
     //defined in ArrayList.h, which knows how to build a concrete list
     List<E>* subList(int from, int to);
 
-    bool hasNext() override { return cursor_ < static_cast<size_t>(size()); }
-    java::lang::Object* next() override {
-        return hasNext() ? static_cast<java::lang::Object*>(get(static_cast<int>(cursor_++))) : nullptr;
-    }
-
     //indexed access used by generic helpers such as String.join
     E operator[](int index) { return get(index); }
     E at(int index) { return get(index); }
 };
+
+//Java iterators are stateful objects; a fresh one is returned per iterator()
+//call so a second for-each over the same list starts at the beginning.
+template <typename E>
+class ListIterator : public Iterator {
+    List<E>* list_;
+    int index_ = 0;
+public:
+    explicit ListIterator(List<E>* list) : list_(list) {}
+    bool hasNext() override { return list_ != nullptr && index_ < list_->size(); }
+    java::lang::Object* next() override {
+        if (!hasNext()) return nullptr;
+        return static_cast<java::lang::Object*>(list_->get(index_++));
+    }
+};
+
+template <typename E>
+java::util::Iterator* List<E>::iterator() {
+    return new ListIterator<E>(this);
+}
 
 }//namespace util
 }//namespace java

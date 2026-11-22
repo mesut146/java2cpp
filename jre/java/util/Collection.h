@@ -4,6 +4,7 @@
 #include "common.h"
 #include "jre/java/lang/Iterable.h"
 #include "jre/java/lang/Object.h"
+#include "jre/java/util/Iterator.h"
 
 namespace java{
 namespace util{

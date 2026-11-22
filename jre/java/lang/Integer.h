@@ -60,9 +60,14 @@ public:
         return new String(new std::string(buf));
     }
     static String* toBinaryString(int v) {
+        //Java prints the shortest unsigned representation (no leading zeroes)
         std::string out;
         unsigned int n = static_cast<unsigned int>(v);
-        for (int i = 31; i >= 0; --i) out += (n & (1u << i)) ? '1' : '0';
+        if (n == 0) out = "0";
+        while (n > 0) {
+            out.insert(out.begin(), (n & 1u) ? '1' : '0');
+            n >>= 1;
+        }
         return new String(new std::string(out));
     }
     static String* toUnsignedString(int v) {

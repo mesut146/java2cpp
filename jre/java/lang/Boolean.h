@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cctype>
 #include <string>
 #include "jre/java/lang/Object.h"
 #include "jre/java/lang/Comparable.h"
@@ -30,7 +31,19 @@ public:
     static Boolean* valueOf(bool v) { return new Boolean(v); }
     static Boolean* valueOf(String* s) { return new Boolean(parseBoolean(s)); }
     static bool parseBoolean(String* s) {
-        return s && *s->utf8() == "true";
+        //Java is case-insensitive and ignores surrounding whitespace
+        if (!s) return false;
+        std::string text = *s->utf8();
+        size_t begin = 0;
+        size_t end = text.size();
+        while (begin < end && std::isspace(static_cast<unsigned char>(text[begin]))) ++begin;
+        while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1]))) --end;
+        std::string trimmed = text.substr(begin, end - begin);
+        if (trimmed.size() != 4) return false;
+        return std::tolower(static_cast<unsigned char>(trimmed[0])) == 't'
+                && std::tolower(static_cast<unsigned char>(trimmed[1])) == 'r'
+                && std::tolower(static_cast<unsigned char>(trimmed[2])) == 'u'
+                && std::tolower(static_cast<unsigned char>(trimmed[3])) == 'e';
     }
     static String* toString(bool v) {
         return new String(new std::string(v ? "true" : "false"));

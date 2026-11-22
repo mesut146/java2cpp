@@ -129,15 +129,8 @@ public:
     }
     E operator[](int index) { return get(index); }
 
-    java::util::Iterator* iterator() override { return this; }
-    bool hasNext() override { return cursor_ < values_.size(); }
-    java::lang::Object* next() override {
-        return hasNext() ? static_cast<java::lang::Object*>(values_[cursor_++]) : nullptr;
-    }
-    java::util::Iterator* descendingIterator() override { return this; }
-
-private:
-    size_t cursor_ = 0;
+    java::util::Iterator* iterator() override { return new ListIterator<E>(this); }
+    java::util::Iterator* descendingIterator() override { return new ListIterator<E>(this); }
 };
 
 }//namespace util

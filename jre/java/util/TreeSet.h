@@ -4,6 +4,7 @@
 #include <vector>
 #include "jre/java/util/Arrays.h"
 #include "jre/java/util/Comparator.h"
+#include "jre/java/util/Set.h"
 
 namespace java{
 namespace util{
@@ -12,7 +13,6 @@ namespace util{
 template <typename E>
 class TreeSet : public Set<E> {
     std::vector<E> values_;
-    size_t cursor_ = 0;
 
     bool same(java::lang::Object* a, java::lang::Object* b) {
         if (a == nullptr || b == nullptr) return a == b;
@@ -57,11 +57,6 @@ public:
     int size() override { return static_cast<int>(values_.size()); }
     bool isEmpty() override { return values_.empty(); }
     void clear() override { values_.clear(); }
-
-    bool hasNext() override { return cursor_ < values_.size(); }
-    java::lang::Object* next() override {
-        return hasNext() ? static_cast<java::lang::Object*>(values_[cursor_++]) : nullptr;
-    }
 
     E operator[](int index) { return get(index); }
 };

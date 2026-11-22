@@ -54,7 +54,11 @@ public:
     static String* toBinaryString(long v) {
         std::string out;
         unsigned long n = static_cast<unsigned long>(v);
-        for (int i = 63; i >= 0; --i) out += (n & (1ull << i)) ? '1' : '0';
+        if (n == 0) out = "0";
+        while (n > 0) {
+            out.insert(out.begin(), (n & 1ul) ? '1' : '0');
+            n >>= 1;
+        }
         return new String(new std::string(out));
     }
     static String* toUnsignedString(long v) {

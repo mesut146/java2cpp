@@ -100,6 +100,15 @@ public:
 
     virtual std::vector<std::pair<K, V>>& entries() = 0;
 
+    //Map.replace / replaceAll; both default methods operate on entries()
+    void replace(K key, V value) { put(key, value); }
+
+    template <typename BiMapping>
+    void replaceAll(BiMapping* mapping) {
+        if (!mapping) return;
+        for (auto& entry : entries()) entry.second = mapping->apply(entry.first, entry.second);
+    }
+
     template <typename Action>
     void forEach(Action* action) {
         if (!action) return;

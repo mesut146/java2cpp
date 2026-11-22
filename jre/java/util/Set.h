@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "common.h"
 #include "jre/java/lang/Object.h"
 #include "jre/java/util/Collection.h"
@@ -8,9 +9,10 @@
 namespace java{
 namespace util{
 
+template <typename E> class SetIterator;
+
 template <typename E>
-class Set : public Collection<E>, public Iterator {
-    size_t cursor_ = 0;
+class Set : public Collection<E> {
 public:
     bool add(E value) override = 0;
     bool remove(java::lang::Object* value) override = 0;
@@ -20,11 +22,8 @@ public:
     bool isEmpty() override = 0;
     void clear() override = 0;
 
-    java::util::Iterator* iterator() override { return this; }
-    bool hasNext() override { return cursor_ < static_cast<size_t>(size()); }
-    java::lang::Object* next() override {
-        return hasNext() ? static_cast<java::lang::Object*>(get(static_cast<int>(cursor_++))) : nullptr;
-    }
+    //a fresh iterator per call, so repeating for-each starts from the beginning
+    java::util::Iterator* iterator() override { return new SetIterator<E>(this); }
 
     E operator[](int index) { return get(index); }
     E at(int index) { return get(index); }
@@ -33,6 +32,20 @@ public:
     template <typename... Args>
     static Set<E>* of(Args... args);
     static Set<E>* copyOf(Collection<E>* values);
+};
+
+//indexes through Set::get(), which every concrete set implements
+template <typename E>
+class SetIterator : public Iterator {
+    Set<E>* set_;
+    int index_ = 0;
+public:
+    explicit SetIterator(Set<E>* set) : set_(set) {}
+    bool hasNext() override { return set_ != nullptr && index_ < set_->size(); }
+    java::lang::Object* next() override {
+        if (!hasNext()) return nullptr;
+        return static_cast<java::lang::Object*>(set_->get(index_++));
+    }
 };
 
 }//namespace util

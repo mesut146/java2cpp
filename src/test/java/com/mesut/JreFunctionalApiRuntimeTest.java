@@ -99,4 +99,107 @@ public class JreFunctionalApiRuntimeTest {
         assertEquals("C++ output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }
+
+    private static final String UTILITIES = """
+            package u;
+            import java.util.*;
+            public class U {
+                static int test() {
+                    int r = 0;
+                    List<String> xs = new ArrayList<>();
+                    xs.add("b");
+                    xs.add("a");
+                    List<String> ys = new ArrayList<>();
+                    ys.add("c");
+                    xs.addAll(ys);
+                    r += xs.size();
+                    r += xs.contains("c") ? 1 : 0;
+                    r += xs.indexOf("c") + xs.lastIndexOf("a");
+                    Collections.sort(xs);
+                    for (String x : xs) r += x.length();
+                    for (String x : xs) r += x.charAt(0);
+                    xs.replaceAll(v -> v.toUpperCase());
+                    r += xs.get(0).length();
+                    xs.removeIf(v -> v.equals("A"));
+                    r += xs.size();
+
+                    Map<String, Integer> m = new HashMap<>();
+                    m.put("a", 1);
+                    m.putIfAbsent("a", 9);
+                    r += m.get("a");
+                    m.putIfAbsent("b", 2);
+                    r += m.get("b");
+                    m.computeIfPresent("a", (k, v) -> v + 10);
+                    r += m.get("a");
+                    m.compute("b", (k, v) -> v + 20);
+                    r += m.get("b");
+                    m.replace("a", 99);
+                    r += m.get("a");
+                    r += m.remove("a", 99) ? 1 : 0;
+                    r += m.size();
+                    r += m.keySet().size() + m.values().size() + m.entrySet().size();
+
+                    int[] arr = {5, 3, 1};
+                    Arrays.sort(arr);
+                    r += Arrays.binarySearch(arr, 3);
+                    r += Arrays.copyOf(arr, 5).length;
+                    r += Arrays.copyOfRange(arr, 1, 3).length;
+                    r += Arrays.equals(arr, new int[]{1, 3, 5}) ? 1 : 0;
+                    r += Arrays.hashCode(arr) == Arrays.hashCode(new int[]{1, 3, 5}) ? 1 : 0;
+                    r += Arrays.toString(arr).length();
+
+                    r += Integer.parseInt("ff", 16);
+                    r += Integer.toHexString(255).length();
+                    r += Integer.toBinaryString(5).length();
+                    r += Long.parseLong("5");
+                    r += Double.parseDouble("1.5") > 1.0 ? 1 : 0;
+                    r += Boolean.parseBoolean("TRUE") ? 1 : 0;
+                    r += Boolean.toString(true).length();
+                    r += Character.toUpperCase('a') == 'A' ? 1 : 0;
+                    r += "x".repeat(4).length();
+                    r += Objects.hash("a", "b") == Objects.hash("a", "b") ? 1 : 0;
+                    return r;
+                }
+            }
+            """;
+
+    @Test
+    public void collectionUtilitiesAndStringHelpersMatchJvm() throws Exception {
+        Path javaSrc = Files.createTempDirectory("j2cpp-jreutil-javasrc");
+        Files.createDirectories(javaSrc.resolve("u"));
+        Path file = javaSrc.resolve("u/U.java");
+        Files.write(file, UTILITIES.getBytes(StandardCharsets.UTF_8));
+        String runner = """
+                package u;
+                public class Runner {
+                    public static void main(String[] a) {
+                        System.out.println(U.test());
+                    }
+                }
+                """;
+        Files.write(javaSrc.resolve("u/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
+        Path classes = Files.createTempDirectory("j2cpp-jreutil-classes");
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, "-d", classes.toString(), file.toString(),
+                        javaSrc.resolve("u/Runner.java").toString()));
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "u.Runner")
+                .redirectErrorStream(true).start();
+        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(UTILITIES, "u", "U", "jreutil");
+        CppTestSupport.compile(out, compiler, "src/u/U.cpp", """
+                #include "common.h"
+                #include "u/U.h"
+                #include <cstdio>
+                int main(){
+                    printf("%d\\n", u::U::test());
+                    return 0;
+                }
+                """, "jreutil_test").assertOk("JRE utility test");
+        CppTestSupport.RunResult actual = CppTestSupport.runMerged(out.resolve("jreutil_test"));
+        actual.assertOk("JRE utility test");
+        assertEquals("C++ output must match JVM:\n" + actual.output,
+                expected, actual.output.trim());
+    }
 }

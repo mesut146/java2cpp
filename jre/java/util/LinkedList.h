@@ -13,7 +13,6 @@ namespace util{
 template <typename E>
 class LinkedList : public Deque<E> {
     std::vector<E> values_;
-    size_t cursor_ = 0;
 
     bool same(java::lang::Object* a, java::lang::Object* b) {
         if (!a || !b) return a == b;
@@ -117,12 +116,8 @@ public:
         return result;
     }
 
-    java::util::Iterator* iterator() override { return this; }
-    bool hasNext() override { return cursor_ < values_.size(); }
-    java::lang::Object* next() override {
-        return hasNext() ? static_cast<java::lang::Object*>(values_[cursor_++]) : nullptr;
-    }
-    java::util::Iterator* descendingIterator() override { return this; }
+    java::util::Iterator* iterator() override { return new ListIterator<E>(this); }
+    java::util::Iterator* descendingIterator() override { return new ListIterator<E>(this); }
 
     E operator[](int index) { return get(index); }
     E at(int index) { return get(index); }

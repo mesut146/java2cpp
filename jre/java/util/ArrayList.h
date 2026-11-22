@@ -91,6 +91,11 @@ List<E>* List<E>::subList(int from, int to) {
 }
 
 template <typename E>
+List<E>* List<E>::of() {
+    return new ArrayList<E>();
+}
+
+template <typename E>
 List<E>* List<E>::copyOf(Collection<E>* values) {
     List<E>* result = new ArrayList<E>();
     if (values) {
