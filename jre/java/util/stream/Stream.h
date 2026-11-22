@@ -1,0 +1,112 @@
+#pragma once
+
+#include <utility>
+#include <vector>
+#include "jre/java/lang/Object.h"
+#include "jre/java/util/ArrayList.h"
+#include "jre/java/util/List.h"
+
+namespace java{
+namespace util{
+namespace stream{
+
+//Minimal eager java.util.stream.Stream over std::vector. Generated code calls
+//filter/map in sequence, so each stage materialises immediately.
+template <typename T>
+class Stream : public java::lang::Object {
+    std::vector<T> values_;
+    bool hasOne_ = false;
+    T one_ = T();
+
+public:
+    Stream() {}
+    explicit Stream(std::vector<T>* values) {
+        if (values) values_ = *values;
+    }
+    explicit Stream(T value) : hasOne_(true), one_(value) {}
+
+    template <typename Predicate>
+    Stream<T>* filter(Predicate* predicate) {
+        auto* result = new Stream<T>();
+        for (T value : values_) {
+            if (predicate && predicate->test(value)) result->values_.push_back(value);
+        }
+        if (hasOne_ && predicate && predicate->test(one_)) {
+            result->values_.push_back(one_);
+        }
+        return result;
+    }
+
+    template <typename Mapping>
+    auto map(Mapping* mapping) -> Stream<decltype(mapping->apply(std::declval<T>()))>* {
+        using R = decltype(mapping->apply(std::declval<T>()));
+        auto* result = new Stream<R>();
+        for (T value : values_) result->values_.push_back(mapping->apply(value));
+        if (hasOne_) result->values_.push_back(mapping->apply(one_));
+        return result;
+    }
+
+    Stream<T>* findFirst() {
+        if (hasOne_) return new Stream<T>(one_);
+        return values_.empty() ? new Stream<T>() : new Stream<T>(values_.front());
+    }
+
+    bool isPresent() { return !values_.empty() || hasOne_; }
+    bool isEmpty() { return values_.empty() && !hasOne_; }
+    T get() { return values_.empty() ? one_ : values_.front(); }
+    T orElse(T fallback) { return isPresent() ? get() : fallback; }
+
+    template <typename Supplier>
+    T orElseGet(Supplier* supplier) {
+        return isPresent() ? get() : (supplier ? supplier->get() : T());
+    }
+
+    int count() { return static_cast<int>(values_.size()) + (hasOne_ ? 1 : 0); }
+
+    List<T>* collect(void* = nullptr) { return toList(); }
+
+    template <typename Predicate>
+    bool anyMatch(Predicate* predicate) {
+        if (hasOne_ && predicate && predicate->test(one_)) return true;
+        for (T value : values_) if (predicate && predicate->test(value)) return true;
+        return false;
+    }
+
+    template <typename Predicate>
+    bool allMatch(Predicate* predicate) {
+        if (hasOne_ && !(predicate && predicate->test(one_))) return false;
+        for (T value : values_) if (!(predicate && predicate->test(value))) return false;
+        return true;
+    }
+
+    template <typename Action>
+    void forEach(Action* action) {
+        if (!action) return;
+        if (hasOne_) action->accept(one_);
+        for (T value : values_) action->accept(value);
+    }
+
+    List<T>* toList() {
+        List<T>* result = new ArrayList<T>();
+        if (hasOne_) result->add(one_);
+        for (T value : values_) result->add(value);
+        return result;
+    }
+
+    std::vector<T>* toArray(std::vector<T>* target) {
+        std::vector<T>* result = target ? target : new std::vector<T>();
+        result->clear();
+        *result = values_;
+        if (hasOne_) result->push_back(one_);
+        return result;
+    }
+};
+
+//Collectors.toList() placeholder used as the argument of Stream.collect().
+struct Collectors {
+    static void* toList() { return nullptr; }
+};
+
+}//namespace stream
+}//namespace util
+}//namespace java

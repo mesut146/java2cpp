@@ -71,3 +71,8 @@ java.util.function.ToLongFunction
 java.util.function.ToDoubleFunction
 java.util.function.LongUnaryOperator
 java.util.function.DoubleUnaryOperator
+java.util.StringJoiner
+java.util.regex.Pattern
+java.util.regex.Matcher
+java.util.stream.Stream
+java.util.stream.Collectors

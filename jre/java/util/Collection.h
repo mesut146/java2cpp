@@ -7,6 +7,14 @@
 
 namespace java{
 namespace util{
+namespace stream{
+template <typename T> class Stream;
+}
+}
+}
+
+namespace java{
+namespace util{
 
 template <typename E>
 class Collection : public java::lang::Object, public java::lang::Iterable<E> {
@@ -61,6 +69,14 @@ public:
     void forEach(Action* action) {
         if (!action) return;
         for (int i = 0; i < size(); ++i) action->accept(get(i));
+    }
+
+    //java.util.Collection.stream(); the Stream header includes this one, so
+    //the body is only instantiated once Stream<T> is complete at the call site
+    stream::Stream<E>* stream() {
+        auto* values = new std::vector<E>();
+        for (int i = 0; i < size(); ++i) values->push_back(get(i));
+        return new stream::Stream<E>(values);
     }
 
     template <typename Predicate>
