@@ -2,6 +2,7 @@ package com.mesut.j2cpp.ast;
 
 import com.mesut.j2cpp.Config;
 import com.mesut.j2cpp.cppast.stmt.CBlockStatement;
+import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.util.PrintHelper;
 
@@ -25,9 +26,37 @@ public class CMethod extends ModifierNode {
     private String baseInitializer() {
         if (parent == null || parent.superClass == null) return "";
         CClass base = ClassMap.sourceMap.get(parent.superClass);
+        //a hand-written JRE base (Exception, RuntimeException, ...) is not in
+        //the class map, so its real constructors are unknown here; forward our
+        //arguments so the matching overload is selected. Object itself has no
+        //such overload, so keep the default construction there.
+        if (base == null || JreRuntime.isImplemented(parent.superClass.realName)) {
+            boolean jreBase = JreRuntime.isImplemented(parent.superClass.realName);
+            if (params.isEmpty() || (jreBase
+                    && "java.lang.Object".equals(parent.superClass.realName))) {
+                return "";
+            }
+            StringBuilder forwarded = new StringBuilder(" : ").append(parent.superClass).append("(");
+            for (int i = 0; i < params.size(); i++) {
+                if (i > 0) forwarded.append(", ");
+                forwarded.append(params.get(i).name.name);
+            }
+            return forwarded.append(")").toString();
+        }
         if (base == null) return "";
         CMethod baseCons = base.firstConstructor();
         if (baseCons == null) return "";
+        //prefer a base constructor whose arity matches ours: Java stubs often
+        //declare both a no-arg and (String) constructor, and picking the first
+        //would silently drop a forwarded message argument
+        if (baseCons.params.size() != params.size()) {
+            for (CMethod candidate : base.methods) {
+                if (candidate.isCons && candidate.params.size() == params.size()) {
+                    baseCons = candidate;
+                    break;
+                }
+            }
+        }
         StringBuilder sb = new StringBuilder(" : ").append(parent.superClass).append("(");
         for (int i = 0; i < baseCons.params.size(); i++) {
             if (i > 0) sb.append(", ");

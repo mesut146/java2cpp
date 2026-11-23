@@ -99,6 +99,20 @@ public:
         return best;
     }
 
+    //Collections.disjoint: true when no element is equal across the two collections
+    template <typename T>
+    static bool disjoint(Collection<T>* first, Collection<T>* second) {
+        if (!first || !second) return true;
+        for (int i = 0; i < first->size(); ++i) {
+            T value = first->get(i);
+            for (int j = 0; j < second->size(); ++j) {
+                T other = second->get(j);
+                if (value == other || (value && other && value->equals(other))) return false;
+            }
+        }
+        return true;
+    }
+
     template <typename T>
     static int frequency(Collection<T>* collection, java::lang::Object* value) {
         int count = 0;

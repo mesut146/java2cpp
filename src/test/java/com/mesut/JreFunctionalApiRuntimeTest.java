@@ -300,4 +300,96 @@ public class JreFunctionalApiRuntimeTest {
         assertEquals("C++ output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }
+
+    private static final String JDK_HELPERS = """
+            package h;
+            import java.util.*;
+            public class H {
+                static int test() {
+                    int r = 0;
+                    r += "  x  ".stripLeading().length();
+                    r += "  x  ".stripTrailing().length();
+                    r += "\\tx\\ty".strip().length();
+                    int lines = 0;
+                    for (String line : "a\\nb\\nc".lines().toList()) lines += line.length();
+                    r += lines;
+                    r += System.currentTimeMillis() > 0 ? 1 : 0;
+                    r += System.nanoTime() != 0 ? 1 : 0;
+                    r += "a".formatted().length();
+                    r += "x\\n".indent(2).length();
+
+                    int[] src = {1, 2, 3, 4, 5};
+                    System.arraycopy(src, 0, src, 1, 4);
+                    r += src[0] + src[1] + src[4];
+
+                    List<Integer> a = new ArrayList<>(Arrays.asList(1, 2, 3));
+                    List<Integer> b = new ArrayList<>(Arrays.asList(4, 5));
+                    Collections.shuffle(a);
+                    r += a.size() + b.size();
+                    r += Collections.disjoint(a, b) ? 1 : 0;
+                    r += Collections.disjoint(a, new ArrayList<>(Arrays.asList(1))) ? 1 : 0;
+
+                    String sep = System.getProperty("line.separator");
+                    r += sep == null ? 0 : sep.length();
+                    r += System.getProperty("missing", "fallback").length();
+                    return r;
+                }
+
+                static int caught(int which) {
+                    try {
+                        if (which == 0) throw new java.io.IOException("io");
+                        throw new IllegalStateException("st");
+                    }
+                    catch (java.io.IOException | IllegalStateException multi) {
+                        return multi.getMessage().length();
+                    }
+                }
+            }
+            """;
+
+    private static final String JDK_HELPERS_MAIN = """
+            #include "common.h"
+            #include "h/H.h"
+            #include <cstdio>
+            int main(){
+                printf("%d %d %d %d\\n", h::H::test(),
+                        h::H::caught(0), h::H::caught(1), h::H::caught(2));
+                return 0;
+            }
+            """;
+
+    @Test
+    public void jdkHelpersAndMultiCatchMatchJvm() throws Exception {
+        String program = JDK_HELPERS;
+        Path javaSrc = Files.createTempDirectory("j2cpp-jrejdk-javasrc");
+        Files.createDirectories(javaSrc.resolve("h"));
+        Path file = javaSrc.resolve("h/H.java");
+        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
+        String runner = """
+                package h;
+                public class Runner {
+                    public static void main(String[] a) {
+                        System.out.println(H.test() + " " + H.caught(0)
+                                + " " + H.caught(1) + " " + H.caught(2));
+                    }
+                }
+                """;
+        Files.write(javaSrc.resolve("h/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
+        Path classes = Files.createTempDirectory("j2cpp-jrejdk-classes");
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, "-d", classes.toString(), file.toString(),
+                        javaSrc.resolve("h/Runner.java").toString()));
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "h.Runner")
+                .redirectErrorStream(true).start();
+        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convertNoMappers(program, "h", "H", "jrejdk");
+        CppTestSupport.compile(out, compiler, "src/h/H.cpp", JDK_HELPERS_MAIN, "jrejdk_test")
+                .assertOk("JRE JDK helper test");
+        CppTestSupport.RunResult actual = CppTestSupport.runMerged(out.resolve("jrejdk_test"));
+        actual.assertOk("JRE JDK helper test");
+        assertEquals("C++ output must match JVM:\n" + actual.output,
+                expected, actual.output.trim());
+    }
 }

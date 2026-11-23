@@ -1467,11 +1467,24 @@ public class SourceVisitor extends ASTVisitor {
             String savedCatch = catchName;
             String catchVar = Mapper.instance.mapParamName(clause.getException().getName().getIdentifier());
             catchName = catchVar;
-            write(" catch(");
-            ITypeBinding type = clause.getException().getType().resolveBinding();
-            addLibInclude(type);
-            write("%s& %s) ", type == null ? clause.getException().getType() : type, catchVar);
-            clause.getBody().accept(this);
+            //a multi-catch union must become one clause per alternative type:
+            //resolving the union to its common supertype would catch far too much
+            if (clause.getException().getType() instanceof UnionType union) {
+                for (Object alternative : union.types()) {
+                    ITypeBinding altType = ((org.eclipse.jdt.core.dom.Type) alternative).resolveBinding();
+                    addLibInclude(altType);
+                    write(" catch(");
+                    write("%s& %s) ", altType == null ? alternative.toString() : altType, catchVar);
+                    clause.getBody().accept(this);
+                }
+            }
+            else {
+                write(" catch(");
+                ITypeBinding type = clause.getException().getType().resolveBinding();
+                addLibInclude(type);
+                write("%s& %s) ", type == null ? clause.getException().getType() : type, catchVar);
+                clause.getBody().accept(this);
+            }
             catchName = savedCatch;
         }
     }

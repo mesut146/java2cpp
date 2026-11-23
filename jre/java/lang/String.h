@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cwctype>
 #include <regex>
+#include "jre/java/util/stream/Stream.h"
 #include <string>
 #include <vector>
 #include "lib/java/io/Serializable.h"
@@ -310,6 +311,69 @@ public:
         return fromUnits(value_.substr(b, e - b));
     }
     String* strip() { return trim(); }
+
+    //Java's strip* use Character.isWhitespace, a superset of ASCII space
+    static bool isWhitespace(char16_t c) {
+        return std::iswspace(static_cast<wint_t>(c)) != 0;
+    }
+    String* stripLeading() {
+        size_t b = 0;
+        while (b < value_.size() && isWhitespace(value_[b])) ++b;
+        return fromUnits(value_.substr(b));
+    }
+    String* stripTrailing() {
+        size_t e = value_.size();
+        while (e > 0 && isWhitespace(value_[e - 1])) --e;
+        return fromUnits(value_.substr(0, e));
+    }
+
+    //Java 12 String.indent: positive adds spaces (blank lines stay blank),
+    //negative removes up to -n leading spaces, and every line gains a newline
+    String* indent(int count) {
+        std::u16string out;
+        size_t start = 0;
+        while (start < value_.size()) {
+            size_t end = value_.find(u'\n', start);
+            if (end == std::u16string::npos) end = value_.size();
+            std::u16string line = value_.substr(start, end - start);
+            if (!line.empty() && line.back() == u'\r') line.pop_back();
+            bool blank = true;
+            for (char16_t c : line) if (!isWhitespace(c)) { blank = false; break; }
+            if (count > 0 && !blank) out.append(static_cast<size_t>(count), u' ');
+            if (count < 0) {
+                size_t remove = 0;
+                while (remove < line.size() && remove < static_cast<size_t>(-count)
+                        && isWhitespace(line[remove])) ++remove;
+                line = line.substr(remove);
+            }
+            out += line;
+            out += u'\n';
+            if (end == value_.size()) break;
+            start = end + 1;
+        }
+        return fromUnits(out);
+    }
+
+    //Java 15 String.formatted(Object...) is String.format(this, args)
+    String* formatted(std::vector<Object*>* args) { return format(this, args); }
+
+    //Java 11 String.lines(): split on \n, \r\n and \r, drop the trailing empty line
+    java::util::stream::Stream<String*>* lines() {
+        std::vector<String*>* result = new std::vector<String*>();
+        size_t start = 0;
+        while (start < value_.size()) {
+            size_t end = value_.find_first_of(u"\r\n", start);
+            if (end == std::u16string::npos) {
+                result->push_back(fromUnits(value_.substr(start)));
+                break;
+            }
+            result->push_back(fromUnits(value_.substr(start, end - start)));
+            if (value_[end] == u'\r' && end + 1 < value_.size() && value_[end + 1] == u'\n') ++end;
+            start = end + 1;
+        }
+        return new java::util::stream::Stream<String*>(result);
+    }
+
     bool isBlank() {
         for (char16_t c : value_) {
             if (c != u' ' && c != u'\t' && c != u'\n' && c != u'\r') return false;
