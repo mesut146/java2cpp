@@ -3409,6 +3409,14 @@ public class SourceVisitor extends ASTVisitor {
                 && "java.lang.Object".equals(binding.getDeclaringClass().getQualifiedName())) {
             includes.add(JreRuntime.headerPath("java.lang.Class"));
         }
+        //likewise Object::toString() is defined at the bottom of String.h; the
+        //generated common.h already includes it, but keep the call site
+        //self-sufficient
+        if (!Config.useMappers && "toString".equals(binding.getName())
+                && binding.getParameterTypes().length == 0
+                && "java.lang.Object".equals(binding.getDeclaringClass().getQualifiedName())) {
+            includes.add(JreRuntime.headerPath("java.lang.String"));
+        }
         ITypeBinding ret = binding.getReturnType();
         ITypeBinding org = binding.getMethodDeclaration().getReturnType();
         //a generic return type is resolved by C++ template deduction or erasure;

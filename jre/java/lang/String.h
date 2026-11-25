@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cwctype>
 #include <regex>
 #include "jre/java/util/stream/Stream.h"
@@ -482,6 +483,17 @@ private:
         return result;
     }
 };
+
+//java.lang.Object.toString(): "ClassName@hexhash" exactly like the JVM
+//(getClass().getName() + "@" + Integer.toHexString(hashCode())). Defined here
+//because String must be complete to construct the result; common.h includes
+//this header in every generated translation unit, and Throwable overrides the
+//j2cppClassName hook for its own name.
+inline String* Object::toString() {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%x", static_cast<unsigned int>(hashCode()));
+    return new String(new std::string(std::string(j2cppClassName()) + "@" + buf));
+}
 
 }//namespace lang
 }//namespace java

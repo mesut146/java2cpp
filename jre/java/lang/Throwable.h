@@ -27,8 +27,12 @@ public:
     std::vector<Throwable*>* getSuppressed() { return &suppressed_; }
     Throwable* fillInStackTrace() { return this; }
 
+    //the dynamic class name hook: generated and JRE subclasses override it so
+    //toString()/getClass() report the real class, like the JVM
+    const char* j2cppClassName() const override { return "java.lang.Throwable"; }
+
     String* toString() override {
-        std::string out = "java.lang.Throwable";
+        std::string out = j2cppClassName();
         if (message_) out += ": " + *message_->utf8();
         return new String(new std::string(out));
     }

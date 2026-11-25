@@ -7,6 +7,7 @@ namespace lang{
 
 class Error : public Throwable {
 public:
+    const char* j2cppClassName() const override { return "java.lang.Error"; }
     Error() : Throwable() {}
     explicit Error(String* message) : Throwable(message) {}
     Error(String* message, Throwable* cause) : Throwable(message, cause) {}

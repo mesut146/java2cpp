@@ -9,7 +9,10 @@ template <typename T> class Class;
 class Object {
 public:
     virtual ~Object() = default;
-    virtual String* toString() { return nullptr; }
+    //JVM format: getClass().getName() + "@" + Integer.toHexString(hashCode()).
+    //Declared here, defined at the bottom of String.h (String must be complete
+    //to build the result); the dynamic name comes from the j2cppClassName hook.
+    virtual String* toString();
     virtual bool equals(Object* o) { return this == o; }
     virtual int hashCode() { return static_cast<int>(reinterpret_cast<unsigned long>(this) & 0x7fffffffu); }
 
