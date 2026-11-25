@@ -5,7 +5,7 @@
 namespace java{
 namespace lang{
 
-class Number : public Object {
+class Number : public virtual Object {
 public:
     virtual int intValue() { return 0; }
     virtual long longValue() { return 0; }

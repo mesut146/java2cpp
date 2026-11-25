@@ -9,7 +9,7 @@
 namespace java{
 namespace lang{
 
-class Throwable : public Object {
+class Throwable : public virtual Object {
     String* message_;
     Throwable* cause_;
     std::vector<Throwable*> suppressed_;

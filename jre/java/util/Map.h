@@ -19,7 +19,7 @@ class Map;
 
 //Map.Entry<K,V>; nested Java types use an underscore in generated names
 template <typename K, typename V>
-class Map_Entry : public java::lang::Object {
+class Map_Entry : public virtual java::lang::Object {
     K key_;
     V value_;
 public:
@@ -54,7 +54,7 @@ public:
 };
 
 template <typename K, typename V>
-class Map : public java::lang::Object, public MapTag {
+class Map : public virtual java::lang::Object, public MapTag {
 public:
     virtual V put(K key, V value) = 0;
     virtual V get(java::lang::Object* key) = 0;

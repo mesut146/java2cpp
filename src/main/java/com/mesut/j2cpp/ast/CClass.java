@@ -200,7 +200,15 @@ public class CClass extends CStatement {
             getScope(all);
             sb.append(": ");
             for (int i = 0; i < all.size(); i++) {
-                sb.append("public ").append(all.get(i));
+                sb.append("public ");
+                //JRE mode: a stub that extends Object must reach it virtually,
+                //otherwise a class mixing it with a generated interface (whose
+                //own Object edge is virtual) has two Object subobjects and an
+                //ambiguous Object base. Mapper mode keeps the plain stub edge.
+                if (!Config.useMappers && "java.lang.Object".equals(all.get(i).realName)) {
+                    sb.append("virtual ");
+                }
+                sb.append(all.get(i));
                 if (i < all.size() - 1) {
                     sb.append(", ");
                 }

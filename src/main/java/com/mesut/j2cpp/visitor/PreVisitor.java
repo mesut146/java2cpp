@@ -6,6 +6,7 @@ import com.mesut.j2cpp.ast.*;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.map.Mapper;
 import com.mesut.j2cpp.util.DepVisitor;
+import com.mesut.j2cpp.util.TypeHelper;
 import org.eclipse.jdt.core.dom.*;
 
 import java.util.ArrayList;
@@ -39,6 +40,14 @@ public class PreVisitor {
                 cc.setSuper(TypeVisitor.fromBinding(binding.getSuperclass()));
                 StubGenerator.instance.addType(binding.getSuperclass());
             }
+        }
+        else if (binding.isInterface() && !Config.useMappers && !binding.isFromSource()
+                && cc.superClass == null) {
+            //a Java interface is an Object too (JLS 4.10.2): give interface stubs
+            //the shared root so a class whose only supertype is a classpath
+            //interface still has Object behaviour. printBase keeps this edge
+            //virtual in JRE mode, and collectBaseIncludes then pulls Object.h in.
+            cc.setSuper(TypeHelper.getObjectType());
         }
         for (ITypeBinding iface : binding.getInterfaces()) {
             //skip interfaces already inherited through the superclass: C++ has no

@@ -13,7 +13,7 @@ namespace lang{
 //Java binary name. Full reflection (fields/methods/constructors) is not
 //implemented.
 template <typename T>
-class Class : public Object {
+class Class : public virtual Object {
     std::string name_;
 
 public:

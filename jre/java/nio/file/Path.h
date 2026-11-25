@@ -9,7 +9,7 @@ namespace java{
 namespace nio{
 namespace file{
 
-class Path : public java::lang::Object {
+class Path : public virtual java::lang::Object {
     std::filesystem::path path_;
 public:
     explicit Path(std::string value) : path_(value) {}

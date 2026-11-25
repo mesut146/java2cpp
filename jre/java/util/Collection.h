@@ -19,33 +19,34 @@ namespace util{
 
 //Non-template family markers. C++ generics are invariant, while Java's
 //`x instanceof List<?>` matches a List of any element type. Generated code
-//tests these instead of a parameterization it cannot express. They are
-//independent so multiple inheritance does not create an ambiguous diamond.
-class CollectionTag {
+//tests these instead of a parameterization it cannot express. They are all
+//independent and share the virtual Object root, so multiple inheritance
+//never creates a second Object subobject.
+class CollectionTag : public virtual java::lang::Object {
 public:
     virtual ~CollectionTag() = default;
     virtual int size() = 0;
     virtual bool isEmpty() = 0;
 };
-class ListTag {
+class ListTag : public virtual java::lang::Object {
 public:
     virtual ~ListTag() = default;
     virtual int size() = 0;
     virtual bool isEmpty() = 0;
 };
-class SetTag {
+class SetTag : public virtual java::lang::Object {
 public:
     virtual ~SetTag() = default;
     virtual int size() = 0;
     virtual bool isEmpty() = 0;
 };
-class QueueTag {
+class QueueTag : public virtual java::lang::Object {
 public:
     virtual ~QueueTag() = default;
     virtual int size() = 0;
     virtual bool isEmpty() = 0;
 };
-class MapTag {
+class MapTag : public virtual java::lang::Object {
 public:
     virtual ~MapTag() = default;
     virtual int size() = 0;
@@ -53,7 +54,7 @@ public:
 };
 
 template <typename E>
-class Collection : public java::lang::Object, public java::lang::Iterable<E>,
+class Collection : public virtual java::lang::Object, public java::lang::Iterable<E>,
         public CollectionTag {
 public:
     virtual bool add(E value) = 0;

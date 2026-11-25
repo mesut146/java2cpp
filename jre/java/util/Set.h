@@ -12,7 +12,7 @@ namespace util{
 template <typename E> class SetIterator;
 
 template <typename E>
-class Set : public Collection<E>, public SetTag {
+class Set : public virtual Collection<E>, public SetTag {
 public:
     bool add(E value) override = 0;
     bool remove(java::lang::Object* value) override = 0;

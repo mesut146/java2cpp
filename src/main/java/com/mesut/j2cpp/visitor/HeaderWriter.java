@@ -71,6 +71,15 @@ public class HeaderWriter {
         return implementsType(type.getSuperclass(), iface);
     }
 
+    //java.lang.Object is the single root of the Java type system. Generated
+    //classes reach it both directly and through their superclass/interfaces,
+    //so every edge into it is virtual and exactly one Object subobject exists.
+    //Mapper mode keeps the plain edge because there the runtime Object is a
+    //header-only stub which must not change shape.
+    private static String virtualPrefix() {
+        return Config.useMappers ? "" : "virtual ";
+    }
+
     String cname(ITypeBinding binding) {        String name = binding.getBinaryName()
                 .replace("$", "_");
         int i = name.lastIndexOf(".");
@@ -361,7 +370,10 @@ public class HeaderWriter {
             bases.add(iface);
         }
         if (bases.isEmpty()) {
-            code.write("public %s", TypeHelper.getObjectType());
+            //a Java class has exactly one Object subobject; every edge that
+            //introduces it is virtual so a base reached by several paths (e.g.
+            //a superclass and an interface) does not duplicate it
+            code.write("public %s%s", virtualPrefix(), TypeHelper.getObjectType());
         }
         else {
             for (int i = 0; i < bases.size(); i++) {
@@ -459,7 +471,8 @@ public class HeaderWriter {
         List<ITypeBinding> recBases = new ArrayList<>();
         for (ITypeBinding iface : binding.getInterfaces()) recBases.add(iface);
         if (recBases.isEmpty()) {
-            code.line("class %s: public %s", cname(binding), TypeHelper.getObjectType());
+            code.line("class %s: public %s%s", cname(binding), virtualPrefix(),
+                    TypeHelper.getObjectType());
         }
         else {
             code.line("class %s: ", cname(binding));
@@ -673,7 +686,8 @@ public class HeaderWriter {
         nsBegin();
         if (enumBases.isEmpty()) {
             //Object has a generated stub; java::lang::Enum does not
-            code.line("class %s: public %s{\n", cname(binding), TypeHelper.getObjectType());
+            code.line("class %s: public %s%s{\n", cname(binding), virtualPrefix(),
+                    TypeHelper.getObjectType());
         }
         else {
             code.line("class %s: ", cname(binding));

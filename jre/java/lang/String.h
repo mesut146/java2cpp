@@ -19,7 +19,7 @@
 namespace java{
 namespace lang{
 
-class String : public Object, public java::io::Serializable,
+class String : public virtual Object, public java::io::Serializable,
         public Comparable<String*>, public CharSequence,
         public java::lang::constant::Constable,
         public java::lang::constant::ConstantDesc {

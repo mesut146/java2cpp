@@ -10,7 +10,7 @@
 namespace java{
 namespace io{
 
-class File : public java::lang::Object {
+class File : public virtual java::lang::Object {
     std::filesystem::path path_;
 public:
     explicit File(java::lang::String* path)

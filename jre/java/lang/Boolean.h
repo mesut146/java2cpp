@@ -9,7 +9,7 @@
 namespace java{
 namespace lang{
 
-class Boolean : public Object, public Comparable<Boolean*> {
+class Boolean : public virtual Object, public Comparable<Boolean*> {
     bool value_;
 public:
     //Java exposes these as boxed Boolean constants; keep them pointers too

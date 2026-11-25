@@ -13,7 +13,7 @@ namespace stream{
 //Minimal eager java.util.stream.Stream over std::vector. Generated code calls
 //filter/map in sequence, so each stage materialises immediately.
 template <typename T>
-class Stream : public java::lang::Object {
+class Stream : public virtual java::lang::Object {
     std::vector<T> values_;
     bool hasOne_ = false;
     T one_ = T();

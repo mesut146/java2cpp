@@ -9,7 +9,7 @@
 namespace java{
 namespace lang{
 
-class Character : public Object, public Comparable<Character*> {
+class Character : public virtual Object, public Comparable<Character*> {
     wchar_t value_;
 public:
     static wchar_t MAX_VALUE;

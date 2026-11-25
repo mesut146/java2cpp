@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jre/java/lang/Object.h"
+
 #include "jre/java/util/Iterator.h"
 
 namespace java{
@@ -8,7 +10,7 @@ namespace lang{
 //Java's Iterable. List/Set derive from it; forEach is provided here through
 //iterator() so code typed as Iterable<T> still works.
 template <typename T>
-class Iterable {
+class Iterable : public virtual java::lang::Object {
 public:
     virtual ~Iterable() = default;
     virtual java::util::Iterator* iterator() = 0;

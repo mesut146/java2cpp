@@ -7,7 +7,7 @@
 namespace java{
 namespace lang{
 
-class StringBuilder : public Object {
+class StringBuilder : public virtual Object {
     std::string value_;
 public:
     StringBuilder() {}

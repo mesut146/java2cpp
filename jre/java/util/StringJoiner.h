@@ -9,7 +9,7 @@ namespace java{
 namespace util{
 
 //java.util.StringJoiner.
-class StringJoiner : public java::lang::Object {
+class StringJoiner : public virtual java::lang::Object {
     java::lang::String* delimiter_;
     java::lang::String* prefix_;
     java::lang::String* suffix_;

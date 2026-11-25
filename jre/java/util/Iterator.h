@@ -6,9 +6,9 @@
 namespace java{
 namespace util{
 
-//Kept independent of Object: List/Set also derive from Object through
-//Collection, and a second Object base would make their members ambiguous.
-class Iterator {
+//Kept independent of Collection: List/Set add their own family tags, and the
+//virtual Object edge means any combination still shares a single Object base.
+class Iterator : public virtual java::lang::Object {
 public:
     virtual ~Iterator() = default;
     virtual bool hasNext() = 0;

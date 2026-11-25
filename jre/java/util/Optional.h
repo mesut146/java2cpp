@@ -14,7 +14,7 @@ template <typename T> struct OptionalElement { using type = T; };
 template <typename U> struct OptionalElement<Optional<U>*> { using type = U; };
 
 template <typename T>
-class Optional {
+class Optional : public virtual java::lang::Object {
     T value_;
     bool present_;
 public:

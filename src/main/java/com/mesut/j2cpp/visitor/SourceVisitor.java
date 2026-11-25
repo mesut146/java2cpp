@@ -3390,6 +3390,13 @@ public class SourceVisitor extends ASTVisitor {
             StubGenerator.instance.addMethod(binding);
         }
         addLibInclude(binding.getDeclaringClass());
+        //Object::getClass() is declared in Object.h but defined out of line in
+        //Class.h; a call site that never names Class otherwise would fail to
+        //link, so pull the defining header in here
+        if (!Config.useMappers && "getClass".equals(binding.getName())
+                && "java.lang.Object".equals(binding.getDeclaringClass().getQualifiedName())) {
+            includes.add(JreRuntime.headerPath("java.lang.Class"));
+        }
         ITypeBinding ret = binding.getReturnType();
         ITypeBinding org = binding.getMethodDeclaration().getReturnType();
         //a generic return type is resolved by C++ template deduction or erasure;

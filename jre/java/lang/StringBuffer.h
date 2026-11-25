@@ -10,7 +10,7 @@ namespace lang{
 
 //java.lang.StringBuffer is the synchronized sibling of StringBuilder. Keeping
 //it a distinct type avoids redefining overloads in generated regex stubs.
-class StringBuffer : public Object {
+class StringBuffer : public virtual Object {
     std::string value_;
 public:
     StringBuffer() {}

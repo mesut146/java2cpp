@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jre/java/lang/Object.h"
+
 #include "jre/java/util/Queue.h"
 
 namespace java{
@@ -7,7 +9,7 @@ namespace util{
 
 //java.util.Deque: a double-ended Queue.
 template <typename E>
-class Deque : public Queue<E> {
+class Deque : public virtual Queue<E> {
 public:
     virtual void addFirst(E value) = 0;
     virtual void addLast(E value) = 0;

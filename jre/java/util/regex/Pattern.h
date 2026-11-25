@@ -15,7 +15,7 @@ namespace regex{
 
 class Matcher;
 
-class Pattern : public java::lang::Object {
+class Pattern : public virtual java::lang::Object {
     std::string source_;
     std::regex regex_;
 
@@ -81,7 +81,7 @@ public:
     const std::regex& native() const { return regex_; }
 };
 
-class Matcher : public java::lang::Object {
+class Matcher : public virtual java::lang::Object {
     std::string input_;
     std::regex regex_;
     //copies, so they stay valid after find()'s temporary search string dies
