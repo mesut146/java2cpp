@@ -970,13 +970,25 @@ public class SourceVisitor extends ASTVisitor {
         for (ITypeBinding iface : type.getInterfaces()) {
             //mapped containers are not polymorphic C++ bases
             if (Config.useMappers && Mapper.instance.mapType(iface).mapped) continue;
+            //skip interfaces already reachable through the superclass or another
+            //listed interface; repeating a base would make it ambiguous in C++
+            if (TypeHelper.inHierarchy(superType, iface)) continue;
+            boolean implied = false;
+            for (ITypeBinding b : ifaces) {
+                if (TypeHelper.inHierarchy(b, iface)) { implied = true; break; }
+            }
+            if (implied) continue;
             ifaces.add(iface);
         }
         StringBuilder bases = new StringBuilder();
         if (superType == null || "java.lang.Object".equals(superType.getQualifiedName())) {
             //generated interfaces already derive from Object; adding it again
-            //would make it an ambiguous base
-            if (ifaces.isEmpty()) bases.append("java::lang::Object");
+            //would make it an ambiguous base. In JRE mode the root edge is
+            //virtual like every other, so mixing paths keeps one Object subobject
+            if (ifaces.isEmpty()) {
+                bases.append(Config.useMappers
+                        ? "java::lang::Object" : "virtual java::lang::Object");
+            }
         }
         else {
             bases.append(code.str(superType));

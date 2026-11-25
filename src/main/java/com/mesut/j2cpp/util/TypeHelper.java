@@ -137,6 +137,40 @@ public class TypeHelper {
         return new CType("java.lang.Class");
     }
 
+    //true if target is type itself or appears anywhere in type's supertype
+    //graph (superclasses and interfaces, transitively); compared by erasure
+    //so different parameterizations of the same type still match
+    public static boolean inHierarchy(ITypeBinding type, ITypeBinding target) {
+        if (type == null || target == null) return false;
+        if (type.getErasure().isEqualTo(target.getErasure())) return true;
+        for (ITypeBinding iface : type.getInterfaces()) {
+            if (inHierarchy(iface, target)) return true;
+        }
+        return inHierarchy(type.getSuperclass(), target);
+    }
+
+    //JLS 9.4.1: an interface may redeclare a public java.lang.Object method
+    //(equals/hashCode/toString) as abstract, but the redeclaration is a no-op:
+    //implementers inherit Object's implementation. Emitting it as a pure
+    //virtual would instead leave every implementer abstract, because no unique
+    //final overrider exists. getClass/wait/notify are final and clone/finalize
+    //protected in Object, so an interface can never redeclare them.
+    public static boolean isObjectMethodRedeclaration(IMethodBinding m) {
+        if (m == null || m.isConstructor()) return false;
+        String name = m.getName();
+        ITypeBinding[] ps = m.getParameterTypes();
+        switch (name) {
+            case "equals":
+                return ps.length == 1
+                        && "java.lang.Object".equals(ps[0].getErasure().getQualifiedName());
+            case "hashCode":
+            case "toString":
+                return ps.length == 0;
+            default:
+                return false;
+        }
+    }
+
     public static CType getVectorType() {
         return new CType("std::vector");
     }

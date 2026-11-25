@@ -366,7 +366,13 @@ public class HeaderWriter {
             bases.add(superType);
         }
         for (ITypeBinding iface : binding.getInterfaces()) {
-            if (hasRealSuper && implementsType(superType, iface)) continue;
+            //skip interfaces already reachable through the superclass or through
+            //another listed interface; repeating a base would make it ambiguous
+            boolean implied = false;
+            for (ITypeBinding b : bases) {
+                if (implementsType(b, iface)) { implied = true; break; }
+            }
+            if (implied) continue;
             bases.add(iface);
         }
         if (bases.isEmpty()) {
@@ -469,7 +475,15 @@ public class HeaderWriter {
         }
         //interfaces already derive from Object; adding it again is ambiguous
         List<ITypeBinding> recBases = new ArrayList<>();
-        for (ITypeBinding iface : binding.getInterfaces()) recBases.add(iface);
+        for (ITypeBinding iface : binding.getInterfaces()) {
+            //a record has no superclass, but a listed interface may already pull
+            //in another listed one; repeating it would make the base ambiguous
+            boolean implied = false;
+            for (ITypeBinding b : recBases) {
+                if (implementsType(b, iface)) { implied = true; break; }
+            }
+            if (!implied) recBases.add(iface);
+        }
         if (recBases.isEmpty()) {
             code.line("class %s: public %s%s", cname(binding), virtualPrefix(),
                     TypeHelper.getObjectType());
@@ -678,7 +692,15 @@ public class HeaderWriter {
         //interfaces already derive from Object, so use them as bases instead of
         //adding Object again (which would be ambiguous)
         List<ITypeBinding> enumBases = new ArrayList<>();
-        for (ITypeBinding iface : binding.getInterfaces()) enumBases.add(iface);
+        for (ITypeBinding iface : binding.getInterfaces()) {
+            //same deduplication as classes: an interface implied by another
+            //listed interface must not become a second direct base
+            boolean implied = false;
+            for (ITypeBinding b : enumBases) {
+                if (implementsType(b, iface)) { implied = true; break; }
+            }
+            if (!implied) enumBases.add(iface);
+        }
         Set<String> enumHeaders = new LinkedHashSet<>();
         for (ITypeBinding iface : enumBases) addSourceInclude(iface, enumHeaders);
         //includes must be outside the namespace
@@ -828,6 +850,18 @@ public class HeaderWriter {
 
     public void visit(MethodDeclaration node) {
         IMethodBinding binding = node.resolveBinding();
+        if (binding != null && binding.getDeclaringClass() != null
+                && binding.getDeclaringClass().isInterface()
+                && !binding.isConstructor()
+                && !Modifier.isStatic(binding.getModifiers())
+                && Modifier.isAbstract(binding.getModifiers())
+                && TypeHelper.isObjectMethodRedeclaration(binding)) {
+            //an interface's abstract redeclaration of a public Object method is
+            //a no-op (JLS 9.4.1): Object's implementation is inherited through
+            //the Object base. Emitting it pure here would leave every
+            //implementer abstract, since no unique final overrider exists.
+            return;
+        }
         List<ITypeBinding> methodParams = TypeHelper.methodTypeParams(binding, binding.getDeclaringClass());
         TypeVisitor.Wildcards wildcards = new TypeVisitor.Wildcards();
         for (Object o : node.parameters()) {

@@ -49,28 +49,26 @@ public class PreVisitor {
             //virtual in JRE mode, and collectBaseIncludes then pulls Object.h in.
             cc.setSuper(TypeHelper.getObjectType());
         }
+        List<ITypeBinding> seenBases = new ArrayList<>();
+        if (binding.getSuperclass() != null) seenBases.add(binding.getSuperclass());
         for (ITypeBinding iface : binding.getInterfaces()) {
-            //skip interfaces already inherited through the superclass: C++ has no
-            //Java-style interface deduplication and would make the base ambiguous
-            if (inHierarchy(binding.getSuperclass(), iface)) continue;
+            //skip interfaces already reachable through the superclass or through
+            //another listed interface: C++ has no Java-style interface
+            //deduplication and repeating a base would make it ambiguous
+            boolean implied = false;
+            for (ITypeBinding b : seenBases) {
+                if (TypeHelper.inHierarchy(b, iface)) { implied = true; break; }
+            }
+            if (implied) continue;
             cc.ifaces.add(TypeVisitor.fromBinding(iface));
             StubGenerator.instance.addType(iface);
+            seenBases.add(iface);
         }
         if (outer != null && !Modifier.isStatic(binding.getModifiers()) && !cc.isInterface) {
             InnerHelper.handleRef(cc, outer);
         }
         cc.initialized = true;
         return cc;
-    }
-
-    private static boolean inHierarchy(ITypeBinding type, ITypeBinding target) {
-        if (type == null) return false;
-        if (type.isEqualTo(target)) return true;
-        if (inHierarchy(type.getSuperclass(), target)) return true;
-        for (ITypeBinding iface : type.getInterfaces()) {
-            if (inHierarchy(iface, target)) return true;
-        }
-        return false;
     }
 
     public static CClass visitType(ITypeBinding binding, CClass outer) {
