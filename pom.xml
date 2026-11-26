@@ -60,7 +60,9 @@
                 <targetPath>jre</targetPath>
                 <includes>
                     <include>implemented.txt</include>
+                    <include>CMakeLists.txt</include>
                     <include>**/*.h</include>
+                    <include>**/*.cpp</include>
                 </includes>
             </resource>
         </resources>

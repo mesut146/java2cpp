@@ -38,19 +38,32 @@ public class StubWrapperTest {
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(JAVA, "i", "I", "stub-wrapper");
 
+        //the runtime is split .h/.cpp now: the header declares, the shipped
+        //.cpp (built into the j2cppjre CMake module) defines
         String header = CppTestSupport.generated(out, "jre/java/lang/Integer.h");
-        assertTrue("constructor does not store the value:\n" + header,
-                header.contains("explicit Integer(int v) : value_(v) {}"));
-        assertTrue("unboxing method missing:\n" + header,
-                header.contains("int intValue() override { return value_; }"));
-        assertTrue("valueOf does not use the constructor:\n" + header,
-                header.contains("static Integer* valueOf(int v) { return new Integer(v); }"));
+        assertTrue("constructor declaration missing:\n" + header,
+                header.contains("explicit Integer(int v);"));
+        assertTrue("unboxing declaration missing:\n" + header,
+                header.contains("int intValue() override;"));
+        assertTrue("valueOf declaration missing:\n" + header,
+                header.contains("static Integer* valueOf(int v);"));
+
+        String cpp = CppTestSupport.generated(out, "jre/java/lang/Integer.cpp");
+        assertTrue("constructor does not store the value:\n" + cpp,
+                cpp.contains("Integer::Integer(int v) : value_(v) {}"));
+        assertTrue("unboxing definition missing:\n" + cpp,
+                cpp.contains("int java::lang::Integer::intValue()"));
+        assertTrue("valueOf does not use the constructor:\n" + cpp,
+                cpp.contains("Integer* java::lang::Integer::valueOf(int v) { return new Integer(v); }"));
 
         String boolHeader = CppTestSupport.generated(out, "jre/java/lang/Boolean.h");
-        assertTrue("Boolean constructor does not store the value:\n" + boolHeader,
-                boolHeader.contains("explicit Boolean(bool v) : value_(v) {}"));
-        assertTrue("Boolean unboxing method missing:\n" + boolHeader,
-                boolHeader.contains("bool booleanValue() { return value_; }"));
+        assertTrue("Boolean constructor declaration missing:\n" + boolHeader,
+                boolHeader.contains("explicit Boolean(bool v);"));
+        String boolCpp = CppTestSupport.generated(out, "jre/java/lang/Boolean.cpp");
+        assertTrue("Boolean constructor does not store the value:\n" + boolCpp,
+                boolCpp.contains("Boolean::Boolean(bool v) : value_(v) {}"));
+        assertTrue("Boolean unboxing definition missing:\n" + boolCpp,
+                boolCpp.contains("bool java::lang::Boolean::booleanValue() { return value_; }"));
 
         String forwards = CppTestSupport.generated(out, "lib/lib_common.h");
         assertTrue("nested generic type not forward declared:\n" + forwards,

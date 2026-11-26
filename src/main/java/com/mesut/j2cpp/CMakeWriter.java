@@ -41,6 +41,9 @@ public class CMakeWriter {
         sb.append("set(CMAKE_CXX_EXTENSIONS OFF)\n\n");
 
         for (Target target : targets) {
+            for (String sub : target.subdirs) {
+                sb.append("add_subdirectory(").append(relative(sub, sourceDir)).append(")\n");
+            }
             sb.append("add_library(").append(target.name);
             sb.append(" ");
             sb.append(target.isShared ? "SHARED" : "STATIC");
@@ -66,6 +69,13 @@ public class CMakeWriter {
                 sb.append("\n");
             }
             sb.append(")\n");
+            if (!target.linkLibs.isEmpty()) {
+                sb.append("target_link_libraries(").append(target.name);
+                for (String lib : target.linkLibs) {
+                    sb.append(" ").append(lib);
+                }
+                sb.append(")\n");
+            }
         }
         return sb.toString();
     }
@@ -76,6 +86,8 @@ public class CMakeWriter {
         public String name;
         public List<String> sourceFiles = new ArrayList<>();
         public List<String> includeDirs = new ArrayList<>();
+        public List<String> subdirs = new ArrayList<>();
+        public List<String> linkLibs = new ArrayList<>();
 
         public void addInclude(String dir) {
             if (!includeDirs.contains(dir)) {

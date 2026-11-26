@@ -7,12 +7,13 @@ namespace lang{
 
 class Number : public virtual Object {
 public:
-    virtual int intValue() { return 0; }
-    virtual long longValue() { return 0; }
-    virtual float floatValue() { return 0.0f; }
-    virtual double doubleValue() { return 0.0; }
-    virtual short shortValue() { return 0; }
-    virtual char byteValue() { return 0; }
+
+    virtual int intValue();
+virtual long longValue();
+virtual float floatValue();
+virtual double doubleValue();
+virtual short shortValue();
+virtual char byteValue();
 };
 
 }//namespace lang

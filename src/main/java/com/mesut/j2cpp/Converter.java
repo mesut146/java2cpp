@@ -176,6 +176,13 @@ public class Converter {
             JreRuntime.copyTo(destDir);
             JreRuntime.ensureObjectHeader(destDir);
             initCmake();
+            //the hand-written runtime is its own CMake module: jre/CMakeLists.txt
+            //builds the j2cppjre library from the shipped .cpp files, and mylib
+            //links it (JRE mode only; mapper mode ships no jre/ tree)
+            if (JreRuntime.isShipped(destDir)) {
+                target.subdirs.add(destDir.resolve("jre").toString());
+                target.linkLibs.add("j2cppjre");
+            }
             initMain();
             preVisitDir();
             convertDir();

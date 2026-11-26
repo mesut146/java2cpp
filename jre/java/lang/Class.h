@@ -67,11 +67,8 @@ public:
     }
 };
 
-//java.lang.Object.getClass(): the dynamic class name comes from a virtual hook
-//that generated classes override.
-inline Class<Object*>* Object::getClass() {
-    return Class<Object*>::forName(std::string(j2cppClassName()));
-}
+//java.lang.Object.getClass() is defined in Object.cpp; the dynamic class name
+//comes from the virtual j2cppClassName hook that generated classes override.
 
 }//namespace lang
 }//namespace java

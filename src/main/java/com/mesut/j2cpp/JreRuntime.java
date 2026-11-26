@@ -6,7 +6,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /** Hand-written Java runtime classes that replace generated stubs in -no-mappers mode. */
@@ -14,6 +16,7 @@ public final class JreRuntime {
 
     private static final String[] FILES = {
             "implemented.txt",
+            "CMakeLists.txt",
             "java/lang/Class.h",
             "java/lang/Object.h", "java/lang/Number.h", "java/lang/Integer.h",
             "java/lang/Boolean.h", "java/lang/Long.h", "java/lang/Double.h",
@@ -82,30 +85,47 @@ public final class JreRuntime {
 
     //in mapper mode generated headers still inherit from java::lang::Object, and
     //common.h includes it to define the boxing helpers; make sure the stub exists
-    //even when no converted source mentions Object explicitly
+    //even when no converted source mentions Object explicitly. The stub needs
+    //inline bodies: mapper mode does not link the jre/ .cpp definitions, so it
+    //must not be a copy of the (now declaration-only) jre/java/lang/Object.h.
     public static void ensureObjectHeader(Path destDir) throws IOException {
         if (!Config.useMappers) return;
         Path target = destDir.resolve("lib/java/lang/Object.h");
         if (Files.exists(target)) return;
         Files.createDirectories(target.getParent());
-        try (InputStream in = JreRuntime.class.getClassLoader()
-                .getResourceAsStream("jre/java/lang/Object.h")) {
-            if (in != null) {
-                Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                return;
-            }
-        }
-        Path local = Path.of("jre", "java/lang/Object.h");
-        if (Files.isRegularFile(local)) {
-            Files.copy(local, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        String stub = "#pragma once\n"
+                + "\n"
+                + "#include <string>\n"
+                + "#include <vector>\n"
+                + "#include <unordered_set>\n"
+                + "#include <unordered_map>\n"
+                + "\n"
+                + "namespace java{\n"
+                + "namespace lang{\n"
+                + "class Object\n"
+                + "{\n"
+                + "    public:\n"
+                + "    virtual ~Object() = default;\n"
+                + "    virtual std::string* toString() { return new std::string(\"java.lang.Object\"); }\n"
+                + "    virtual bool equals(Object* o) { return this == o; }\n"
+                + "    virtual int hashCode() { return 0; }\n"
+                + "};//class Object\n"
+                + "}//namespace lang\n"
+                + "}//namespace java\n";
+        Files.write(target, stub.getBytes(StandardCharsets.UTF_8));
     }
 
     public static void copyTo(Path destDir) throws IOException {
         if (Config.useMappers) return;
         Path target = destDir.resolve("jre");
         Files.createDirectories(target);
+        List<String> all = new ArrayList<>(FILES.length * 2);
         for (String file : FILES) {
+            all.add(file);
+            //split classes also ship their definitions as a sibling .cpp
+            if (file.endsWith(".h")) all.add(file.substring(0, file.length() - 2) + ".cpp");
+        }
+        for (String file : all) {
             Path copy = target.resolve(file);
             try (InputStream in = JreRuntime.class.getClassLoader()
                     .getResourceAsStream("jre/" + file)) {
@@ -120,10 +140,16 @@ public final class JreRuntime {
                 Files.createDirectories(copy.getParent());
                 Files.copy(local, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
-            else {
+            else if (!file.endsWith(".cpp")) {
+                //a missing .cpp is fine: template-only headers have no definitions
                 Logger.log("JRE runtime file not found: " + file);
             }
         }
+    }
+
+    /** True when the JRE runtime tree (with its CMake module) was shipped. */
+    public static boolean isShipped(Path destDir) {
+        return !Config.useMappers && Files.isDirectory(destDir.resolve("jre"));
     }
 
 }

@@ -7,11 +7,12 @@ namespace lang{
 
 class RuntimeException : public Exception {
 public:
-    const char* j2cppClassName() const override { return "java.lang.RuntimeException"; }
-    RuntimeException() : Exception() {}
-    explicit RuntimeException(String* message) : Exception(message) {}
-    RuntimeException(String* message, Throwable* cause) : Exception(message, cause) {}
-    explicit RuntimeException(Throwable* cause) : Exception(cause) {}
+
+    const char* j2cppClassName() const override;
+RuntimeException();
+explicit RuntimeException(String* message);
+RuntimeException(String* message, Throwable* cause);
+explicit RuntimeException(Throwable* cause);
 };
 
 }//namespace lang

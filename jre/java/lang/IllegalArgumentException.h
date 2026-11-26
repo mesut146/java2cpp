@@ -7,11 +7,12 @@ namespace lang{
 
 class IllegalArgumentException : public RuntimeException {
 public:
-    const char* j2cppClassName() const override { return "java.lang.IllegalArgumentException"; }
-    IllegalArgumentException() : RuntimeException() {}
-    explicit IllegalArgumentException(String* message) : RuntimeException(message) {}
-    IllegalArgumentException(String* message, Throwable* cause) : RuntimeException(message, cause) {}
-    explicit IllegalArgumentException(Throwable* cause) : RuntimeException(cause) {}
+
+    const char* j2cppClassName() const override;
+IllegalArgumentException();
+explicit IllegalArgumentException(String* message);
+IllegalArgumentException(String* message, Throwable* cause);
+explicit IllegalArgumentException(Throwable* cause);
 };
 
 }//namespace lang

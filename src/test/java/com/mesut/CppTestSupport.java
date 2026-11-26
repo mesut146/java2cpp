@@ -8,9 +8,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
@@ -124,6 +128,86 @@ final class CppTestSupport {
         return generated(out, "log.txt");
     }
 
+    //jre runtime objects, built once per distinct runtime content and reused by
+    //every test: the jre/ .cpps are compiled against a stub common.h (they only
+    //need the lib/ stubs and jre/ headers), so one build serves the whole suite
+    private static final Map<String, List<Path>> JRE_OBJECTS = new ConcurrentHashMap<>();
+    private static Path jreObjDir;
+    private static Path jreStubDir;
+
+    private static List<Path> jreObjects(Path out, Path compiler) throws Exception {
+        Path jreDir = out.resolve("jre");
+        if (!Files.isDirectory(jreDir)) return List.of();//mapper mode ships no jre tree
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        md.update(compiler.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8));
+        List<Path> jreFiles;
+        try (var walk = Files.walk(jreDir)) {
+            jreFiles = walk.filter(Files::isRegularFile).sorted().toList();
+        }
+        //the jre tree decides what gets compiled; the only project-specific
+        //inputs are the lib/ stub headers the jre headers include (stable JDK
+        //stubs), so hash exactly those, not all of lib/ (lib_common.h varies
+        //per converted project and would defeat the cache)
+        java.util.Set<String> libIncludes = new java.util.TreeSet<>();
+        java.util.regex.Pattern libInc =
+                java.util.regex.Pattern.compile("#include \"(lib/[^\"]+)\"");
+        for (Path p : jreFiles) {
+            md.update(p.getFileName().toString().getBytes(StandardCharsets.UTF_8));
+            md.update(Files.readAllBytes(p));
+            if (p.toString().endsWith(".h")) {
+                for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+                    java.util.regex.Matcher m = libInc.matcher(line);
+                    if (m.find()) libIncludes.add(m.group(1));
+                }
+            }
+        }
+        for (String inc : libIncludes) {
+            md.update(inc.getBytes(StandardCharsets.UTF_8));
+            Path f = out.resolve(inc);
+            if (Files.isRegularFile(f)) md.update(Files.readAllBytes(f));
+            else md.update(":missing".getBytes(StandardCharsets.UTF_8));
+        }
+        String key = HexFormat.of().formatHex(md.digest());
+        List<Path> hit = JRE_OBJECTS.get(key);
+        if (hit != null) return hit;
+        synchronized (JRE_OBJECTS) {
+            hit = JRE_OBJECTS.get(key);
+            if (hit != null) return hit;
+            if (jreObjDir == null) jreObjDir = Files.createTempDirectory("j2cpp-jre-objs");
+            if (jreStubDir == null) {
+                jreStubDir = Files.createTempDirectory("j2cpp-jre-stub");
+                Files.write(jreStubDir.resolve("common.h"),
+                        "#pragma once\n".getBytes(StandardCharsets.UTF_8));
+            }
+            Path dir = jreObjDir.resolve(key);
+            Files.createDirectories(dir);
+            List<Path> cpps;
+            try (var walk = Files.walk(jreDir)) {
+                cpps = walk.filter(p -> p.toString().endsWith(".cpp")).sorted().toList();
+            }
+            List<Path> objs = new ArrayList<>();
+            int i = 0;
+            for (Path cpp : cpps) {
+                Path obj = dir.resolve(String.format("%03d-%s.o", i++, cpp.getFileName()));
+                if (!Files.exists(obj)) {
+                    List<String> cmd = List.of(compiler.toString(), "-std=c++17",
+                            "-I" + jreStubDir, "-I" + out.toString(),
+                            "-I" + Path.of("cppRt").toAbsolutePath().toString(),
+                            "-c", cpp.toString(), "-o", obj.toString());
+                    ProcessBuilder b = new ProcessBuilder(cmd).redirectErrorStream(true);
+                    b.environment().put("CCACHE_BASEDIR", out.toString());
+                    Process p = b.start();
+                    String log = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                    int exit = p.waitFor(120, TimeUnit.SECONDS) ? p.exitValue() : -1;
+                    assertEquals("jre runtime compile failed (" + cpp + "):\n" + log, 0, exit);
+                }
+                objs.add(obj);
+            }
+            JRE_OBJECTS.put(key, objs);
+            return objs;
+        }
+    }
+
     /** Compile generated sources plus a small main() and link an executable. */
     public static RunResult compile(Path out, Path compiler, List<Path> sources,
                                     String main, String exeName) throws Exception {
@@ -140,6 +224,9 @@ final class CppTestSupport {
         }
         for (Path source : sources) {
             command.add(source.toString());
+        }
+        for (Path obj : jreObjects(out, compiler)) {
+            command.add(obj.toString());
         }
         Path exe = out.resolve(exeName);
         command.add("-o");
