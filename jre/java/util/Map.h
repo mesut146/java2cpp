@@ -115,6 +115,29 @@ public:
         return java::lang::Object::j2cppStringFromUtf8(out);
     }
 
+    //JVM AbstractMap: equality against any Map with the same entries; hashCode
+    //is the sum of the entry hashCodes (key hashCode ^ value hashCode)
+    bool equals(java::lang::Object* o) override {
+        if (o == this) return true;
+        auto* mt = dynamic_cast<MapTag*>(o);
+        if (!mt || mt->size() != size()) return false;
+        for (auto& e : entries()) {
+            if (!mt->j2cppEntryEquals(j2cppAsObject(e.first), j2cppAsObject(e.second))) return false;
+        }
+        return true;
+    }
+    int hashCode() override {
+        int h = 0;
+        for (auto& e : entries()) h += j2cppElementHash(e.first) ^ j2cppElementHash(e.second);
+        return h;
+    }
+
+    //erased entry test for MapTag (Map<?,?>-style equality)
+    bool j2cppEntryEquals(java::lang::Object* key, java::lang::Object* value) override {
+        if (!containsKey(key)) return false;
+        return j2cppElementEquals(get(key), value);
+    }
+
     //Map.replace / replaceAll; both default methods operate on entries()
     void replace(K key, V value) { put(key, value); }
 

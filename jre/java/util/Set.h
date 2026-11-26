@@ -25,6 +25,29 @@ public:
     //a fresh iterator per call, so repeating for-each starts from the beginning
     java::util::Iterator* iterator() override { return new SetIterator<E>(this); }
 
+    //JVM AbstractSet: equality against any Set with the same elements
+    //(order-independent); hashCode is the sum of the element hashCodes
+    bool equals(java::lang::Object* o) override {
+        if (o == this) return true;
+        auto* st = dynamic_cast<SetTag*>(o);
+        auto* coll = dynamic_cast<CollectionTag*>(o);
+        if (!st || !coll || st->size() != size()) return false;
+        for (int i = 0; i < size(); ++i) {
+            java::lang::Object* e = this->j2cppElementAt(i);
+            bool found = false;
+            for (int j = 0; j < st->size() && !found; ++j) {
+                found = j2cppElementEquals(e, coll->j2cppElementAt(j));
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+    int hashCode() override {
+        int h = 0;
+        for (int i = 0; i < size(); ++i) h += j2cppElementHash(get(i));
+        return h;
+    }
+
     E operator[](int index) { return get(index); }
     E at(int index) { return get(index); }
 

@@ -86,6 +86,40 @@ public class JreCollectionsRuntimeTest {
                     System.out.println(nums);
                     System.out.println(lm);
 
+                    //JVM collection equality semantics (AbstractList/Set/Map)
+                    List<String> words2 = new ArrayList<String>();
+                    words2.add("a"); words2.add("bb");
+                    r += words.equals(words2) ? 1 : 0;
+                    r += words.equals("x") ? 1 : 0;
+                    r += (words.hashCode() == words2.hashCode()) ? 1 : 0;
+                    Set<Integer> ord2 = new LinkedHashSet<Integer>();
+                    ord2.add(1); ord2.add(3);
+                    r += ord.equals(ord2) ? 1 : 0;
+                    r += ord.equals(words) ? 1 : 0;
+                    r += (ord.hashCode() == ord2.hashCode()) ? 1 : 0;
+                    Map<String, Integer> lm2 = new HashMap<String, Integer>();
+                    lm2.put("y", 2); lm2.put("x", 1);
+                    r += lm.equals(lm2) ? 1 : 0;
+                    r += lm.equals(words) ? 1 : 0;
+                    r += (lm.hashCode() == lm2.hashCode()) ? 1 : 0;
+
+                    //reverseOrder(inner) must wrap the inner comparator; naturalOrder()
+                    List<String> byLen = new ArrayList<String>();
+                    byLen.add("ab"); byLen.add("c"); byLen.add("de");
+                    Collections.sort(byLen, Collections.reverseOrder(new Comparator<String>() {
+                        public int compare(String x, String y) { return x.length() - y.length(); }
+                    }));
+                    r += byLen.toString().equals("[ab, de, c]") ? 1 : 0;
+                    Collections.sort(byLen, Comparator.naturalOrder());
+                    r += byLen.toString().equals("[ab, c, de]") ? 1 : 0;
+
+                    //wildcard instanceof goes through the family tag classes
+                    Object ow = words;
+                    r += (ow instanceof List<?>) ? 1 : 0;
+                    r += (ow instanceof Set<?>) ? 1 : 0;
+                    r += (ow instanceof Collection<?>) ? 1 : 0;
+                    r += (ow instanceof Map<?, ?>) ? 1 : 0;
+
                     String s = "ab";
                     r += s.repeat(3).length();
                     r += String.join(",", xs).length();

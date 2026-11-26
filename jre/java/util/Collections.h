@@ -262,7 +262,7 @@ public:
     template <typename T>
     static Comparator<T>* reverseOrder() { return new ReverseComparator<T>(); }
     template <typename T>
-    static Comparator<T>* reverseOrder(Comparator<T>* inner) { return new ReverseComparator<T>(); }
+    static Comparator<T>* reverseOrder(Comparator<T>* inner) { return new ReverseComparator<T>(inner); }
     template <typename T>
     static List<T>* synchronizedList(List<T>* list) { return list; }
     template <typename T>

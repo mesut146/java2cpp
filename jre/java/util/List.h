@@ -35,6 +35,24 @@ public:
     virtual std::vector<E>* toArray(std::vector<E>* target) override = 0;
     virtual void clear() override = 0;
 
+    //JVM AbstractList: equality is element-wise against any List; hashCode is
+    //the 31-rolling element hash
+    bool equals(java::lang::Object* o) override {
+        if (o == this) return true;
+        auto* other = dynamic_cast<ListTag*>(o);
+        auto* coll = dynamic_cast<CollectionTag*>(o);
+        if (!other || !coll || other->size() != size()) return false;
+        for (int i = 0; i < size(); ++i) {
+            if (!j2cppElementEquals(get(i), coll->j2cppElementAt(i))) return false;
+        }
+        return true;
+    }
+    int hashCode() override {
+        int h = 1;
+        for (int i = 0; i < size(); ++i) h = 31 * h + j2cppElementHash(get(i));
+        return h;
+    }
+
     //defined after ListIterator so it is complete
     java::util::Iterator* iterator() override;
 
