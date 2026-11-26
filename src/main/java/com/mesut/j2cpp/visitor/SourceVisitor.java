@@ -2216,7 +2216,8 @@ public class SourceVisitor extends ASTVisitor {
             node.getBody().accept(this);
         }
         String body = code.toString();
-        boolean needsParent = body.contains(Config.parentName + "->");
+        //a bare _parent_ref (lambda-captured this / Outer.this) also needs the field
+        boolean needsParent = body.contains(Config.parentName);
         code = savedCode;
         inLambdaBody = savedInLambda;
         lambdaParent = savedParent;
@@ -2739,8 +2740,14 @@ public class SourceVisitor extends ASTVisitor {
     //Outer.this / Outer.super refer to an enclosing instance through _parent_ref
     private CExpression qualifiedRef(ITypeBinding qualifier) {
         if (qualifier == null) return null;
-        if (qualifier.equals(binding)) return new CName("this");
+        if (qualifier.equals(binding)) return lambdaBase();
         return enclosingRef(binding, qualifier);
+    }
+
+    //inside a generated lambda struct the enclosing instance is _parent_ref,
+    //so a chain built from "this" needs one extra _parent_ref hop
+    private CExpression lambdaBase() {
+        return inLambdaBody ? new CName(Config.parentName) : new CName("this");
     }
 
     @Override
@@ -3601,14 +3608,22 @@ public class SourceVisitor extends ASTVisitor {
     //t1 -> t2 -> ... -> target
     //is target outer of t1
     CExpression enclosingRef(ITypeBinding t1, ITypeBinding target) {
+        return enclosingRef(t1, target, lambdaBase());
+    }
+
+    private CExpression enclosingRef(ITypeBinding t1, ITypeBinding target, CExpression base) {
         ITypeBinding parent = t1.getDeclaringClass();
         if (parent == null) {
             return null;
         }
         if (parent.equals(target)) {
-            return new CName(Config.parentName);
+            //keep the plain "_parent_ref" rendering when the chain starts at this
+            if (base instanceof CName && "this".equals(((CName) base).name)) {
+                return new CName(Config.parentName);
+            }
+            return new CFieldAccess(base, new CName(Config.parentName), true);
         }
-        CExpression ref = enclosingRef(parent, target);
+        CExpression ref = enclosingRef(parent, target, base);
         if (ref == null) {
             return null;
         }

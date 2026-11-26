@@ -45,4 +45,56 @@ public class InnerClassBehaviorTest {
                 .assertOk("inner");
         CppTestSupport.runMerged(out.resolve("inner_test")).assertOk("inner");
     }
+
+    //qualified Outer.this (direct, two levels deep, inside a lambda) and
+    //qualified Outer.super must resolve through the _parent_ref chain
+    private static final String QUALIFIED_JAVA =
+            "package i;\n" +
+            "public class Qual {\n" +
+            "    static class Base {\n" +
+            "        String name() { return \"base\"; }\n" +
+            "    }\n" +
+            "    int v = 7;\n" +
+            "    String lam = \"\";\n" +
+            "    class Outer extends Base {\n" +
+            "        int v = 3;\n" +
+            "        class Inner extends Base {\n" +
+            "            int v = 1;\n" +
+            "            String name() { return \"inner+\" + Outer.super.name(); }\n" +
+            "            int all() { return v + Outer.this.v + Qual.this.v; }\n" +
+            "        }\n" +
+            "        void run() {\n" +
+            "            Runnable r = () -> { lam = \"lam \" + Qual.this.v + \"/\" + Outer.this.v; };\n" +
+            "            r.run();\n" +
+            "        }\n" +
+            "    }\n" +
+            "    int test() {\n" +
+            "        Outer o = new Outer();\n" +
+            "        Outer.Inner i = o.new Inner();\n" +
+            "        o.run();\n" +
+            "        return i.all() * 100 + v + i.name().length() + lam.length();\n" +
+            "    }\n" +
+            "}\n";
+
+    private static final String QUALIFIED_MAIN =
+            "#include \"common.h\"\n" +
+            "#include \"i/Qual.h\"\n" +
+            "#include <cstdio>\n" +
+            "int main(){\n" +
+            "    i::Qual q;\n" +
+            "    int r = q.test();\n" +
+            "    printf(\"r=%d\\n\", r);\n" +
+            "    return r == 1124 ? 0 : 1;\n" +
+            "}\n";
+
+    @Test
+    public void qualifiedThisAndSuperResolveThroughParentChain() throws Exception {
+        Path compiler = CppTestSupport.compiler();
+
+        Path out = CppTestSupport.convert(QUALIFIED_JAVA, "i", "Qual", "qual");
+
+        CppTestSupport.compile(out, compiler, "src/i/Qual.cpp", QUALIFIED_MAIN, "qual_test")
+                .assertOk("qualified this/super");
+        CppTestSupport.runMerged(out.resolve("qual_test")).assertOk("qualified this/super");
+    }
 }
