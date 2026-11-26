@@ -7,8 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Hand-written Java runtime classes that replace generated stubs in -no-mappers mode. */
@@ -81,6 +84,48 @@ public final class JreRuntime {
         String key = binaryName.replace('$', '.');
         if (key.equals("java.util.Map.Entry")) return "jre/java/util/Map.h";
         return "jre/" + key.replace('.', '/') + ".h";
+    }
+
+    private static final Map<String, Boolean> TEMPLATE_CACHE = new HashMap<>();
+
+    //true when the jre header declares the class as a C++ template; implemented
+    //classes that are not templates (e.g. java.util.Iterator) must be referenced
+    //without type arguments, otherwise stubs emit Iterator<E> against a
+    //non-template jre Iterator
+    public static boolean isTemplateClass(String binaryName) {
+        String key = binaryName == null ? "" : binaryName.replace('$', '.');
+        return TEMPLATE_CACHE.computeIfAbsent(key, k -> {
+            //class simple name from the header file name (nested classes live in
+            //the outer class's header, e.g. Map.Entry in Map.h)
+            String path = headerPath(k);
+            String base = path.substring(path.lastIndexOf('/') + 1);
+            String simple = base.substring(0, base.length() - 2);//strip ".h"
+            return isTemplateHeader(path, simple, new HashSet<>());
+        });
+    }
+
+    private static boolean isTemplateHeader(String path, String simpleName, Set<String> visited) {
+        if (path == null || !visited.add(path)) return false;
+        try (InputStream in = JreRuntime.class.getClassLoader().getResourceAsStream(path)) {
+            if (in == null) return false;
+            String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            //a template *class definition* of this class (a bare "template <"
+            //also matches forward declarations such as Class in Object.h)
+            if (java.util.regex.Pattern
+                    .compile("template\\s*<[^>]*>\\s*class\\s+" + java.util.regex.Pattern.quote(simpleName) + "\\b")
+                    .matcher(text).find()) return true;
+            //thin headers (e.g. HashMap.h) only include the header that declares
+            //the class; follow jre-internal includes
+            java.util.regex.Matcher inc = java.util.regex.Pattern
+                    .compile("#include \"(jre/[^\"]+)\"").matcher(text);
+            while (inc.find()) {
+                if (isTemplateHeader(inc.group(1), simpleName, visited)) return true;
+            }
+            return false;
+        }
+        catch (IOException e) {
+            return false;
+        }
     }
 
     //in mapper mode generated headers still inherit from java::lang::Object, and

@@ -19,6 +19,12 @@
     { "name": "isInfinite(double)", "target": "std::isinf($1)", "external": true },
     { "name": "doubleValue()", "target": "$0" },
     { "name": "intValue()", "target": "static_cast<int>($0)", "external": true },
+    { "name": "longValue()", "target": "static_cast<long>($0)", "external": true },
+    { "name": "floatValue()", "target": "static_cast<float>($0)", "external": true },
+    { "name": "shortValue()", "target": "static_cast<short>($0)", "external": true },
+    { "name": "byteValue()", "target": "static_cast<char>($0)", "external": true },
+    { "name": "toString()", "target": "CppHelper::toStringPtr($0)", "external": true },
+    { "name": "hashCode()", "target": "CppHelper::hashValue($0)", "external": true },
     { "name": "hashCode(double)", "target": "CppHelper::hashValue($1)", "external": true }
   ]
 }

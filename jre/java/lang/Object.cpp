@@ -30,5 +30,14 @@ bool java::lang::Object::equals(Object* o) { return this == o; }
 int java::lang::Object::hashCode() { return static_cast<int>(reinterpret_cast<unsigned long>(this) & 0x7fffffffu); }
 const char* java::lang::Object::j2cppClassName() const { return "java.lang.Object"; }
 
+//collection toString() helpers; String is complete in this translation unit
+String* java::lang::Object::j2cppStringFromUtf8(const std::string& utf8) {
+    return new String(new std::string(utf8));
+}
+void java::lang::Object::j2cppAppendTo(std::string& out) {
+    String* s = toString();
+    out += s ? *s->utf8() : std::string("null");
+}
+
 }//namespace lang
 }//namespace java

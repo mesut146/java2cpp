@@ -17,6 +17,9 @@
     { "name": "toLowerCase(char)", "target": "std::tolower($1)", "external": true },
     { "name": "compare(char,char)", "target": "CppHelper::comparePrim($1, $2)", "external": true },
     { "name": "toString(char)", "target": "CppHelper::charToString($1)", "external": true },
-    { "name": "valueOf(char)", "target": "$1", "external": true }
+    { "name": "valueOf(char)", "target": "$1", "external": true },
+    { "name": "charValue()", "target": "$0" },
+    { "name": "toString()", "target": "CppHelper::charToString($0)", "external": true },
+    { "name": "hashCode()", "target": "static_cast<int>($0)", "external": true }
   ]
 }

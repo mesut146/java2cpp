@@ -13,6 +13,12 @@
     { "name": "toString(short)", "target": "CppHelper::toStringPtr($1)", "external": true },
     { "name": "compare(short,short)", "target": "CppHelper::comparePrim($1, $2)", "external": true },
     { "name": "shortValue()", "target": "$0" },
-    { "name": "intValue()", "target": "static_cast<int>($0)", "external": true }
+    { "name": "intValue()", "target": "static_cast<int>($0)", "external": true },
+    { "name": "longValue()", "target": "static_cast<long>($0)", "external": true },
+    { "name": "floatValue()", "target": "static_cast<float>($0)", "external": true },
+    { "name": "doubleValue()", "target": "static_cast<double>($0)", "external": true },
+    { "name": "byteValue()", "target": "static_cast<char>($0)", "external": true },
+    { "name": "toString()", "target": "CppHelper::toStringPtr($0)", "external": true },
+    { "name": "hashCode()", "target": "static_cast<int>($0)", "external": true }
   ]
 }

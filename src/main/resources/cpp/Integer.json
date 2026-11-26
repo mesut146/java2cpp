@@ -1,7 +1,7 @@
 {
   "name": "java.lang.Integer",
   "target": "int",
-  "include": "<string>,<algorithm>,j2cpp_arr.h",
+  "include": "<string>,<algorithm>,j2cpp_arr.h,j2cpp_num.h,j2cpp_obj.h",
   "fields": {
     "MAX_VALUE": "2147483647",
     "MIN_VALUE": "(-2147483647 - 1)",
@@ -106,6 +106,14 @@
       "name": "numberOfLeadingZeros(int)",
       "external": true,
       "target": "CppHelper::numberOfLeadingZeros($1)"
-    }
+    },
+    { "name": "intValue()", "target": "$0" },
+    { "name": "longValue()", "target": "static_cast<long>($0)", "external": true },
+    { "name": "floatValue()", "target": "static_cast<float>($0)", "external": true },
+    { "name": "doubleValue()", "target": "static_cast<double>($0)", "external": true },
+    { "name": "shortValue()", "target": "static_cast<short>($0)", "external": true },
+    { "name": "byteValue()", "target": "static_cast<char>($0)", "external": true },
+    { "name": "toString()", "target": "CppHelper::toStringPtr($0)", "external": true },
+    { "name": "hashCode()", "target": "CppHelper::hashValue($0)", "external": true }
   ]
 }

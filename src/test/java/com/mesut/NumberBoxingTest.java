@@ -53,4 +53,47 @@ public class NumberBoxingTest {
                 .assertOk("num");
         CppTestSupport.runMerged(out.resolve("num_test")).assertOk("num");
     }
+
+    //unboxing calls on a wrapper mapped to a primitive must not emit "->"
+    //(Integer -> int, Boolean -> bool, ...): intValue() is the identity there
+    private static final String UNBOX_JAVA = """
+            package u;
+            public class U {
+                public static int main(String[] a) {
+                    Integer i = 7;
+                    Boolean b = true;
+                    Character c = 'x';
+                    Long l = 9L;
+                    Double d = 2.5;
+                    int r = i.intValue() + (int) i.longValue() + (int) i.doubleValue();
+                    r += b.booleanValue() ? 1 : 0;
+                    r += c.charValue();
+                    r += i.hashCode();
+                    r += (int) l.longValue() + (int) d.doubleValue();
+                    return r;
+                }
+            }
+            """;
+
+    private static final String UNBOX_MAIN = """
+            #include "common.h"
+            #include "u/U.h"
+            #include <cstdio>
+            int main(){
+                int r = u::U::main(nullptr);
+                printf("r=%d\\n", r);
+                return r == 160 ? 0 : 1;
+            }
+            """;
+
+    @Test
+    public void unboxMethodsOnMappedPrimitives() throws Exception {
+        Path compiler = CppTestSupport.compiler();
+        Path out = CppTestSupport.convert(UNBOX_JAVA, "u", "U", "unbox");
+        String gen = new String(Files.readAllBytes(out.resolve("src/u/U.cpp")), StandardCharsets.UTF_8);
+        assertTrue("unboxing must not use -> on a primitive:\n" + gen, !gen.contains("->intValue()"));
+        CppTestSupport.compile(out, compiler, "src/u/U.cpp", UNBOX_MAIN, "unbox_test")
+                .assertOk("mapper unbox test");
+        CppTestSupport.runMerged(out.resolve("unbox_test")).assertOk("mapper unbox test");
+    }
 }

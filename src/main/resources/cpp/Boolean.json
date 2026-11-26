@@ -1,6 +1,7 @@
 {
   "name": "java.lang.Boolean",
   "target": "bool",
+  "include": "j2cpp_obj.h",
   "methods": [
     {
       "name": "Boolean(java.lang.String)",
@@ -26,6 +27,9 @@
       "name": "toString(boolean)",
       "external": true,
       "target": "std::to_string($1)"
-    }
+    },
+    { "name": "booleanValue()", "target": "$0" },
+    { "name": "toString()", "target": "($0 ? \"true\" : \"false\")", "external": true },
+    { "name": "hashCode()", "target": "CppHelper::hashValue($0)", "external": true }
   ]
 }

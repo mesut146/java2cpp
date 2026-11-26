@@ -68,6 +68,24 @@ public class JreCollectionsRuntimeTest {
                     r += set.size();
                     r += Collections.frequency(set, "x");
 
+                    //JVM collection toString(): "[a, bb]" / "{x=1, y=2}"
+                    List<String> words = new ArrayList<String>();
+                    words.add("a"); words.add("bb");
+                    r += words.toString().equals("[a, bb]") ? 1 : 0;
+                    List<Integer> nums = new ArrayList<Integer>();
+                    nums.add(1); nums.add(2);
+                    r += nums.toString().equals("[1, 2]") ? 1 : 0;
+                    Set<Integer> ord = new LinkedHashSet<Integer>();
+                    ord.add(3); ord.add(1);
+                    r += ord.toString().equals("[3, 1]") ? 1 : 0;
+                    Map<String, Integer> lm = new LinkedHashMap<String, Integer>();
+                    lm.put("x", 1); lm.put("y", 2);
+                    r += lm.toString().equals("{x=1, y=2}") ? 1 : 0;
+                    r += new ArrayList<String>().toString().equals("[]") ? 1 : 0;
+                    System.out.println(words);
+                    System.out.println(nums);
+                    System.out.println(lm);
+
                     String s = "ab";
                     r += s.repeat(3).length();
                     r += String.join(",", xs).length();

@@ -1,7 +1,7 @@
 {
   "name": "java.lang.Float",
   "target": "float",
-  "include": "j2cpp_num.h",
+  "include": "j2cpp_num.h,j2cpp_obj.h",
   "fields": {
     "MAX_VALUE": "3.402823466e+38F",
     "MIN_VALUE": "1.4e-45F",
@@ -18,6 +18,12 @@
     { "name": "isNaN(float)", "target": "std::isnan($1)", "external": true },
     { "name": "isInfinite(float)", "target": "std::isinf($1)", "external": true },
     { "name": "floatValue()", "target": "$0" },
-    { "name": "intValue()", "target": "static_cast<int>($0)", "external": true }
+    { "name": "intValue()", "target": "static_cast<int>($0)", "external": true },
+    { "name": "longValue()", "target": "static_cast<long>($0)", "external": true },
+    { "name": "doubleValue()", "target": "static_cast<double>($0)", "external": true },
+    { "name": "shortValue()", "target": "static_cast<short>($0)", "external": true },
+    { "name": "byteValue()", "target": "static_cast<char>($0)", "external": true },
+    { "name": "toString()", "target": "CppHelper::toStringPtr($0)", "external": true },
+    { "name": "hashCode()", "target": "CppHelper::hashValue($0)", "external": true }
   ]
 }

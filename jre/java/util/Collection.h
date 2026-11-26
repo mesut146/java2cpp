@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+#include <type_traits>
 #include <vector>
 #include "common.h"
 #include "jre/java/lang/Iterable.h"
@@ -53,6 +55,23 @@ public:
     virtual bool isEmpty() = 0;
 };
 
+//render one collection element the way Java's AbstractCollection.toString()
+//does: objects via Object::toString() ("null" for a null element), bool as
+//true/false, other value types via std::to_string
+template <typename E>
+void j2cppAppendElement(std::string& out, E item) {
+    if constexpr (std::is_pointer_v<E>) {
+        if (item) item->j2cppAppendTo(out);
+        else out += "null";
+    } else if constexpr (std::is_same_v<E, bool>) {
+        out += item ? "true" : "false";
+    } else if constexpr (std::is_same_v<E, std::string>) {
+        out += item;
+    } else {
+        out += std::to_string(item);
+    }
+}
+
 template <typename E>
 class Collection : public virtual java::lang::Object, public java::lang::Iterable<E>,
         public CollectionTag {
@@ -94,6 +113,17 @@ public:
         result->clear();
         for (int i = 0; i < size(); ++i) result->push_back(get(i));
         return result;
+    }
+
+    //JVM AbstractCollection.toString(): "[e1, e2, ...]"
+    java::lang::String* toString() override {
+        std::string out = "[";
+        for (int i = 0; i < size(); ++i) {
+            if (i > 0) out += ", ";
+            j2cppAppendElement(out, get(i));
+        }
+        out += "]";
+        return java::lang::Object::j2cppStringFromUtf8(out);
     }
 
     bool addAll(Collection<E>* values) {

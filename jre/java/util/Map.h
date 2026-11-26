@@ -100,6 +100,21 @@ public:
 
     virtual std::vector<std::pair<K, V>>& entries() = 0;
 
+    //JVM AbstractMap.toString(): "{k1=v1, k2=v2}"; keys/values render like
+    //collection elements (Object::toString(), "null" for null)
+    java::lang::String* toString() override {
+        std::string out = "{";
+        auto& es = entries();
+        for (size_t i = 0; i < es.size(); ++i) {
+            if (i > 0) out += ", ";
+            j2cppAppendElement(out, es[i].first);
+            out += "=";
+            j2cppAppendElement(out, es[i].second);
+        }
+        out += "}";
+        return java::lang::Object::j2cppStringFromUtf8(out);
+    }
+
     //Map.replace / replaceAll; both default methods operate on entries()
     void replace(K key, V value) { put(key, value); }
 

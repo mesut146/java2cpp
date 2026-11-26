@@ -1,6 +1,7 @@
 package com.mesut.j2cpp.visitor;
 
 import com.mesut.j2cpp.Config;
+import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.Logger;
 import com.mesut.j2cpp.ast.CClass;
 import com.mesut.j2cpp.ast.CType;
@@ -104,9 +105,19 @@ public class TypeVisitor {
             for (ITypeBinding arg : binding.getTypeArguments()) {
                 raw.typeNames.add(fromBinding(arg, cc, wildcards));
             }
+            stripNonTemplateJreArgs(raw);
             return raw;
         }
         return fromBinding(binding, cc);
+    }
+
+    //a jre-implemented class that is not a C++ template (e.g. java.util.Iterator)
+    //is referenced without type arguments in JRE mode
+    private static void stripNonTemplateJreArgs(CType type) {
+        if (type.realName != null && JreRuntime.isImplemented(type.realName)
+                && !JreRuntime.isTemplateClass(type.realName)) {
+            type.typeNames.clear();
+        }
     }
 
     //raw erasure of a type variable / wildcard: leftmost bound without type args
@@ -210,6 +221,7 @@ public class TypeVisitor {
                     }
                 }
             }
+            stripNonTemplateJreArgs(type);
             type.fromSource = binding.isFromSource();
         }
         type.isInner = binding.isNested();
