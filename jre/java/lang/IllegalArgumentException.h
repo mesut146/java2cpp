@@ -6,13 +6,13 @@ namespace java{
 namespace lang{
 
 class IllegalArgumentException : public RuntimeException {
-public:
+    public:
 
     const char* j2cppClassName() const override;
-IllegalArgumentException();
-explicit IllegalArgumentException(String* message);
-IllegalArgumentException(String* message, Throwable* cause);
-explicit IllegalArgumentException(Throwable* cause);
+    IllegalArgumentException();
+    explicit IllegalArgumentException(String* message);
+    IllegalArgumentException(String* message, Throwable* cause);
+    explicit IllegalArgumentException(Throwable* cause);
 };
 
 }//namespace lang

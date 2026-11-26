@@ -16,7 +16,7 @@ template <typename T>
 class Class : public virtual Object {
     std::string name_;
 
-public:
+    public:
     explicit Class(const std::string& name) : name_(name) {}
 
     static Class<T>* forName(const std::string& name) {

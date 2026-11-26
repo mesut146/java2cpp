@@ -18,46 +18,46 @@ StringBuilder* java::lang::StringBuilder::append(float v) { value_ += *String::v
 StringBuilder* java::lang::StringBuilder::append(double v) { value_ += *String::valueOf(v)->utf8(); return this; }
 StringBuilder* java::lang::StringBuilder::append(bool v) { value_ += v ? "true" : "false"; return this; }
 StringBuilder* java::lang::StringBuilder::append(Object* o) {
-        return append(o ? o->toString() : new String(new std::string("null")));
-    }
+    return append(o ? o->toString() : new String(new std::string("null")));
+}
 StringBuilder* java::lang::StringBuilder::append(char c) { value_.push_back(c); return this; }
 StringBuilder* java::lang::StringBuilder::append(wchar_t c) { value_.push_back(static_cast<char>(c)); return this; }
 StringBuilder* java::lang::StringBuilder::insert(int pos, String* s) {
-        if (s) value_.insert(static_cast<size_t>(pos), *s->utf8());
-        return this;
-    }
+    if (s) value_.insert(static_cast<size_t>(pos), *s->utf8());
+    return this;
+}
 StringBuilder* java::lang::StringBuilder::insert(int pos, const std::string& s) {
-        value_.insert(static_cast<size_t>(pos), s);
-        return this;
-    }
+    value_.insert(static_cast<size_t>(pos), s);
+    return this;
+}
 StringBuilder* java::lang::StringBuilder::reverse() {
-        std::reverse(value_.begin(), value_.end());
-        return this;
-    }
+    std::reverse(value_.begin(), value_.end());
+    return this;
+}
 StringBuilder* java::lang::StringBuilder::deleteCharAt(int pos) {
-        if (pos >= 0 && pos < static_cast<int>(value_.size())) value_.erase(pos, 1);
-        return this;
-    }
+    if (pos >= 0 && pos < static_cast<int>(value_.size())) value_.erase(pos, 1);
+    return this;
+}
 StringBuilder* java::lang::StringBuilder::delete_renamed(int start, int end) {
-        if (start >= 0 && end >= start && start < static_cast<int>(value_.size())) {
-            value_.erase(start, static_cast<size_t>(end - start));
-        }
-        return this;
+    if (start >= 0 && end >= start && start < static_cast<int>(value_.size())) {
+        value_.erase(start, static_cast<size_t>(end - start));
     }
+    return this;
+}
 StringBuilder* java::lang::StringBuilder::setLength(int len) {
-        if (len < 0) len = 0;
-        value_.resize(static_cast<size_t>(len));
-        return this;
-    }
+    if (len < 0) len = 0;
+    value_.resize(static_cast<size_t>(len));
+    return this;
+}
 wchar_t java::lang::StringBuilder::charAt(int pos) {
-        return (pos >= 0 && pos < static_cast<int>(value_.size()))
-                ? static_cast<wchar_t>(value_[pos]) : 0;
-    }
+    return (pos >= 0 && pos < static_cast<int>(value_.size()))
+    ? static_cast<wchar_t>(value_[pos]) : 0;
+}
 int java::lang::StringBuilder::indexOf(String* s) {
-        if (!s) return -1;
-        auto pos = value_.find(*s->utf8());
-        return pos == std::string::npos ? -1 : static_cast<int>(pos);
-    }
+    if (!s) return -1;
+    auto pos = value_.find(*s->utf8());
+    return pos == std::string::npos ? -1 : static_cast<int>(pos);
+}
 int java::lang::StringBuilder::length() { return static_cast<int>(value_.size()); }
 String* java::lang::StringBuilder::toString()  { return new String(new std::string(value_)); }
 

@@ -20,17 +20,17 @@ class Pattern : public virtual java::lang::Object {
     std::regex regex_;
 
     explicit Pattern(const std::string& source);
-public:
+    public:
 
     static Pattern* compile(java::lang::String* regex);
-static Pattern* compile(java::lang::String* regex, int);
-Matcher* matcher(java::lang::String* input);
+    static Pattern* compile(java::lang::String* regex, int);
+    Matcher* matcher(java::lang::String* input);
 
     static bool matches(java::lang::String* regex, java::lang::String* input);
-java::lang::String* pattern();
-static java::lang::String* quote(java::lang::String* value);
-std::vector<java::lang::String*>* split(java::lang::String* input);
-const std::regex& native() const;
+    java::lang::String* pattern();
+    static java::lang::String* quote(java::lang::String* value);
+    std::vector<java::lang::String*>* split(java::lang::String* input);
+    const std::regex& native() const;
 };
 
 class Matcher : public virtual java::lang::Object {
@@ -43,21 +43,21 @@ class Matcher : public virtual java::lang::Object {
     bool found_ = false;
 
     void adopt(const std::smatch& match, size_t offset);
-public:
+    public:
 
     Matcher(const std::string& input, const std::regex& regex);
-bool find();
-bool matches();
-bool lookingAt();
-java::lang::String* group();
-java::lang::String* group(int index);
-int groupCount();
-int start();
-int end();
-java::lang::String* replaceAll(java::lang::String* replacement);
-java::lang::String* replaceFirst(java::lang::String* replacement);
-Matcher* reset(java::lang::String* input);
-Matcher* reset();
+    bool find();
+    bool matches();
+    bool lookingAt();
+    java::lang::String* group();
+    java::lang::String* group(int index);
+    int groupCount();
+    int start();
+    int end();
+    java::lang::String* replaceAll(java::lang::String* replacement);
+    java::lang::String* replaceFirst(java::lang::String* replacement);
+    Matcher* reset(java::lang::String* input);
+    Matcher* reset();
 };
 
 inline Matcher* Pattern::matcher(java::lang::String* input) {

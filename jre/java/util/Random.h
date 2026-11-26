@@ -5,13 +5,13 @@
 #include <cstdlib>
 namespace java{ namespace util {
 class Random : public virtual java::lang::Object {
-public:
+    public:
 
     Random();
-int nextInt();
-int nextInt(int bound);
-long nextLong();
-double nextDouble();
-bool nextBoolean();
+    int nextInt();
+    int nextInt(int bound);
+    long nextLong();
+    double nextDouble();
+    bool nextBoolean();
 };
 }}

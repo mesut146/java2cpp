@@ -13,14 +13,14 @@ namespace java{
 namespace lang{
 
 class System {
-public:
+    public:
 
     inline static java::io::PrintStream* out = new java::io::PrintStream(std::cout);
     inline static java::io::PrintStream* err = new java::io::PrintStream(std::cerr);
 
     static long currentTimeMillis();
-static long nanoTime();
-template <typename T>
+    static long nanoTime();
+    template <typename T>
     static void arraycopy(std::vector<T>* source, int sourcePos,
             std::vector<T>* destination, int destinationPos, int length) {
         if (!source || !destination || length <= 0) return;
@@ -47,11 +47,11 @@ template <typename T>
     }
 
     static void exit(int status);
-static String* getProperty(String* name);
-static String* getProperty(String* name, String* defaultValue);
-static String* getenv(String* name);
-static void setOut(java::io::PrintStream* stream);
-static void setErr(java::io::PrintStream* stream);
+    static String* getProperty(String* name);
+    static String* getProperty(String* name, String* defaultValue);
+    static String* getenv(String* name);
+    static void setOut(java::io::PrintStream* stream);
+    static void setErr(java::io::PrintStream* stream);
 };
 
 }//namespace lang

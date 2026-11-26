@@ -7,7 +7,7 @@ class String;
 template <typename T> class Class;
 
 class Object {
-public:
+    public:
 
     virtual ~Object() = default;
     //JVM format: getClass().getName() + "@" + Integer.toHexString(hashCode()).
@@ -15,8 +15,8 @@ public:
     //the result); the dynamic name comes from the j2cppClassName hook.
     virtual String* toString();
     virtual bool equals(Object* o);
-virtual int hashCode();
-Class<Object*>* getClass();
+    virtual int hashCode();
+    Class<Object*>* getClass();
 
     virtual const char* j2cppClassName() const;
 };

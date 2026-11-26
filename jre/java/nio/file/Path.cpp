@@ -12,14 +12,14 @@ java::nio::file::Path::Path(std::string value) : path_(value) {}
 const std::filesystem::path& java::nio::file::Path::native() const { return path_; }
 Path* java::nio::file::Path::getParent() { return new Path(path_.parent_path().string()); }
 Path* java::nio::file::Path::resolve(Path* other) {
-        return new Path(other ? (path_ / other->native()).string() : path_.string());
-    }
+    return new Path(other ? (path_ / other->native()).string() : path_.string());
+}
 Path* java::nio::file::Path::resolve(java::lang::String* other) {
-        return new Path(other ? (path_ / std::filesystem::path(*other->utf8())).string() : path_.string());
-    }
+    return new Path(other ? (path_ / std::filesystem::path(*other->utf8())).string() : path_.string());
+}
 java::lang::String* java::nio::file::Path::toString()  {
-        return new java::lang::String(new std::string(path_.string()));
-    }
+    return new java::lang::String(new std::string(path_.string()));
+}
 
 }//namespace file
 }//namespace nio

@@ -20,19 +20,19 @@ std::vector<Throwable*>* java::lang::Throwable::getSuppressed() { return &suppre
 Throwable* java::lang::Throwable::fillInStackTrace() { return this; }
 const char* java::lang::Throwable::j2cppClassName() const  { return "java.lang.Throwable"; }
 String* java::lang::Throwable::toString()  {
-        std::string out = j2cppClassName();
-        if (message_) out += ": " + *message_->utf8();
-        return new String(new std::string(out));
-    }
+    std::string out = j2cppClassName();
+    if (message_) out += ": " + *message_->utf8();
+    return new String(new std::string(out));
+}
 void java::lang::Throwable::printStackTrace() {
-        java::io::PrintStream err(std::cerr);
-        printStackTrace(err);
-    }
+    java::io::PrintStream err(std::cerr);
+    printStackTrace(err);
+}
 void java::lang::Throwable::printStackTrace(java::io::PrintStream& out) {
-        out.println(toString());
-        for (Throwable* t : suppressed_) out.println(t->toString());
-        if (cause_) out.println(cause_->toString());
-    }
+    out.println(toString());
+    for (Throwable* t : suppressed_) out.println(t->toString());
+    if (cause_) out.println(cause_->toString());
+}
 
 }//namespace lang
 }//namespace java

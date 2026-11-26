@@ -11,7 +11,7 @@ namespace lang{
 
 class Character : public virtual Object, public Comparable<Character*> {
     wchar_t value_;
-public:
+    public:
 
     static wchar_t MAX_VALUE;
     static wchar_t MIN_VALUE;
@@ -19,27 +19,27 @@ public:
     static constexpr int BYTES = 2;
 
     explicit Character(wchar_t v);
-wchar_t charValue();
-bool equals(Object* o) override;
-int hashCode() override;
-int compareTo(Character* other) override;
-String* toString() override;
-static Character* valueOf(wchar_t v);
-static String* toString(wchar_t v);
-static int compare(wchar_t a, wchar_t b);
-static int hashCode(wchar_t v);
-static bool isDigit(wchar_t c);
-static bool isLetter(wchar_t c);
-static bool isLetterOrDigit(wchar_t c);
-static bool isAlphabetic(wchar_t c);
-static bool isUpperCase(wchar_t c);
-static bool isLowerCase(wchar_t c);
-static bool isWhitespace(wchar_t c);
-static bool isSpaceChar(wchar_t c);
-static wchar_t toUpperCase(wchar_t c);
-static wchar_t toLowerCase(wchar_t c);
-static int digit(wchar_t c, int radix);
-static int getNumericValue(wchar_t c);
+    wchar_t charValue();
+    bool equals(Object* o) override;
+    int hashCode() override;
+    int compareTo(Character* other) override;
+    String* toString() override;
+    static Character* valueOf(wchar_t v);
+    static String* toString(wchar_t v);
+    static int compare(wchar_t a, wchar_t b);
+    static int hashCode(wchar_t v);
+    static bool isDigit(wchar_t c);
+    static bool isLetter(wchar_t c);
+    static bool isLetterOrDigit(wchar_t c);
+    static bool isAlphabetic(wchar_t c);
+    static bool isUpperCase(wchar_t c);
+    static bool isLowerCase(wchar_t c);
+    static bool isWhitespace(wchar_t c);
+    static bool isSpaceChar(wchar_t c);
+    static wchar_t toUpperCase(wchar_t c);
+    static wchar_t toLowerCase(wchar_t c);
+    static int digit(wchar_t c, int radix);
+    static int getNumericValue(wchar_t c);
 };
 
 

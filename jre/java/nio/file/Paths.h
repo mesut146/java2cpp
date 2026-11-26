@@ -10,7 +10,7 @@ namespace nio{
 namespace file{
 
 class Paths {
-public:
+    public:
 
     static Path* get(java::lang::String* first, std::vector<java::lang::String*>* more);
 };

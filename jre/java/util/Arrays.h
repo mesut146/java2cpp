@@ -112,20 +112,20 @@ template <typename T> inline int hashElement(T* p) { return p ? p->hashCode() : 
 //minimal IntStream used by Arrays.stream
 class IntStream {
     std::vector<int> values_;
-public:
+    public:
 
     explicit IntStream(std::vector<int>* values);
-int sum();
-long count();
-double average();
-int min();
-int max();
-int sumOrZero();
-bool isEmpty();
+    int sum();
+    long count();
+    double average();
+    int min();
+    int max();
+    int sumOrZero();
+    bool isEmpty();
 };
 
 class Arrays {
-public:
+    public:
 
     template <typename T>
     static List<T>* asList(std::vector<T>* values) {
@@ -236,7 +236,7 @@ public:
     //Arrays.stream(int[]) is the common form; other element types iterate via a
     //plain vector copy so generated sum()/count() calls still compile
     static IntStream* stream(std::vector<int>* values);
-template <typename T>
+    template <typename T>
     static std::vector<T>* stream(std::vector<T>* values) { return values; }
 };
 

@@ -19,17 +19,17 @@ class LinkOption;
 namespace attribute { template <typename T> class FileAttribute; }
 
 class Files {
-public:
+    public:
 
     static bool exists(Path* path, std::vector<LinkOption*>*);
-static Path* createDirectories(Path* path,
+    static Path* createDirectories(Path* path,
             std::vector<attribute::FileAttribute<java::lang::Object*>*>*);
-static Path* writeString(Path* path, java::lang::String* text,
+    static Path* writeString(Path* path, java::lang::String* text,
             std::vector<OpenOption*>*);
-static java::lang::String* readString(Path* path);
-static long size(Path* path);
-static java::util::List<java::lang::String*>* readAllLines(Path* path);
-static bool deleteIfExists(Path* path);
+    static java::lang::String* readString(Path* path);
+    static long size(Path* path);
+    static java::util::List<java::lang::String*>* readAllLines(Path* path);
+    static bool deleteIfExists(Path* path);
 };
 
 }//namespace file

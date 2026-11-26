@@ -13,23 +13,23 @@ class Throwable : public virtual Object {
     String* message_;
     Throwable* cause_;
     std::vector<Throwable*> suppressed_;
-public:
+    public:
 
     Throwable();
-explicit Throwable(String* message);
-Throwable(String* message, Throwable* cause);
-explicit Throwable(Throwable* cause);
-String* getMessage();
-String* getLocalizedMessage();
-Throwable* getCause();
-Throwable* initCause(Throwable* cause);
-void addSuppressed(Throwable* t);
-std::vector<Throwable*>* getSuppressed();
-Throwable* fillInStackTrace();
-const char* j2cppClassName() const override;
-String* toString() override;
-void printStackTrace();
-void printStackTrace(java::io::PrintStream& out);
+    explicit Throwable(String* message);
+    Throwable(String* message, Throwable* cause);
+    explicit Throwable(Throwable* cause);
+    String* getMessage();
+    String* getLocalizedMessage();
+    Throwable* getCause();
+    Throwable* initCause(Throwable* cause);
+    void addSuppressed(Throwable* t);
+    std::vector<Throwable*>* getSuppressed();
+    Throwable* fillInStackTrace();
+    const char* j2cppClassName() const override;
+    String* toString() override;
+    void printStackTrace();
+    void printStackTrace(java::io::PrintStream& out);
 };
 
 }//namespace lang

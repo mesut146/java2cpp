@@ -6,10 +6,10 @@
 namespace java{ namespace util {
 class UUID : public virtual java::lang::Object {
     std::string value_;
-public:
+    public:
 
     explicit UUID(std::string v);
-java::lang::String* toString() override;
-static UUID* randomUUID();
+    java::lang::String* toString() override;
+    static UUID* randomUUID();
 };
 }}

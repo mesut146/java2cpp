@@ -6,14 +6,14 @@ namespace java{
 namespace lang{
 
 class Number : public virtual Object {
-public:
+    public:
 
     virtual int intValue();
-virtual long longValue();
-virtual float floatValue();
-virtual double doubleValue();
-virtual short shortValue();
-virtual char byteValue();
+    virtual long longValue();
+    virtual float floatValue();
+    virtual double doubleValue();
+    virtual short shortValue();
+    virtual char byteValue();
 };
 
 }//namespace lang
