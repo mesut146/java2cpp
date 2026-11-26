@@ -79,6 +79,10 @@ public class SourceVisitor extends ASTVisitor {
     Map<String, String> patternCasts = new HashMap<>();
     //pattern instanceof declarations hoisted before an if/while condition
     Map<PatternInstanceofExpression, String> patternDecls = new IdentityHashMap<>();
+    //record pattern instanceof: full hoisted condition (all casts non-null)
+    Map<PatternInstanceofExpression, String> patternConds = new IdentityHashMap<>();
+    int patternCnt;
+    int hoistCnt;
     //lambda bodies render with the enclosing instance behind _parent_ref
     int lambdaCnt = 0;
     boolean inLambdaBody;
@@ -1503,7 +1507,7 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(IfStatement node) {
-        hoistPatterns(node.getExpression());
+        int hoisted = hoistPatterns(node.getExpression());
         code.line("if(");
         node.getExpression().accept(this);
         code.write(")");
@@ -1513,14 +1517,18 @@ public class SourceVisitor extends ASTVisitor {
             code.write("else ");
             node.getElseStatement().accept(this);
         }
+        if (hoisted > 0) code.line("}");
         return false;
     }
 
     //C++ cannot declare a variable in the middle of a && chain, so pattern
     //variables are declared before the statement and the test compares the
     //declared pointer to null. This also handles multiple patterns in one test.
-    private void hoistPatterns(Expression condition) {
-        if (condition == null) return;
+    //The declarations are wrapped in a block because Java scopes pattern
+    //variables to the enclosing statement. Returns the hoisted pattern count.
+    private int hoistPatterns(Expression condition) {
+        if (condition == null) return 0;
+        List<PatternInstanceofExpression> pats = new ArrayList<>();
         condition.accept(new ASTVisitor() {
             @Override
             public boolean preVisit2(ASTNode n) {
@@ -1530,37 +1538,49 @@ public class SourceVisitor extends ASTVisitor {
 
             @Override
             public boolean visit(PatternInstanceofExpression n) {
-                SingleVariableDeclaration var = patternVariable(n);
-                if (var == null) return false;
-                ITypeBinding type = var.getType().resolveBinding();
-                if (type == null) type = n.getRightOperand().getType().resolveBinding();
-                if (type == null) return false;
-                String name = Mapper.instance.mapParamName(var.getName().getIdentifier());
-                patternDecls.put(n, name);
-                if (Config.useMappers && Mapper.instance.mapType(type).mapped
-                        && !"java.lang.Object".equals(type.getQualifiedName())) {
-                    //mapped types (String -> std::string) are unrelated to
-                    //java::lang::Object, so dynamic_cast cannot test them
-                    Logger.log(SourceVisitor.this.binding, "instanceof on a mapped type is not supported: " + n);
-                    code.line("%s %s = nullptr;", code.ptr(type), name);
-                    return false;
-                }
-                String tag = Config.useMappers ? null : familyTag(type);
-                if (tag != null) {
-                    //List<?> etc: test/declare the non-template family tag so
-                    //Java's wildcard parameterization can match any element type
-                    code.line("%s %s = dynamic_cast<%s>(", tag, name, tag);
-                }
-                else {
-                    code.line("%s %s = dynamic_cast<%s>(", code.ptr(type), name,
-                            code.ptr(type));
-                }
-                n.getLeftOperand().accept(SourceVisitor.this);
-                code.write(");");
-                if (tag != null) includes.add("jre/java/util/Collection.h");
+                pats.add(n);
                 return false;
             }
         });
+        if (pats.isEmpty()) return 0;
+        code.line("{");
+        for (PatternInstanceofExpression n : pats) hoistPattern(n);
+        return pats.size();
+    }
+
+    private void hoistPattern(PatternInstanceofExpression n) {
+        if (n.getPattern() instanceof RecordPattern) {
+            hoistRecordPattern(n, (RecordPattern) n.getPattern());
+            return;
+        }
+        SingleVariableDeclaration var = patternVariable(n);
+        if (var == null) return;
+        ITypeBinding type = var.getType().resolveBinding();
+        if (type == null) type = n.getRightOperand().getType().resolveBinding();
+        if (type == null) return;
+        String name = Mapper.instance.mapParamName(var.getName().getIdentifier());
+        patternDecls.put(n, name);
+        if (Config.useMappers && Mapper.instance.mapType(type).mapped
+                && !"java.lang.Object".equals(type.getQualifiedName())) {
+            //mapped types (String -> std::string) are unrelated to
+            //java::lang::Object, so dynamic_cast cannot test them
+            Logger.log(this.binding, "instanceof on a mapped type is not supported: " + n);
+            code.line("%s %s = nullptr;", code.ptr(type), name);
+            return;
+        }
+        String tag = Config.useMappers ? null : familyTag(type);
+        if (tag != null) {
+            //List<?> etc: test/declare the non-template family tag so
+            //Java's wildcard parameterization can match any element type
+            code.line("%s %s = dynamic_cast<%s>(", tag, name, tag);
+        }
+        else {
+            code.line("%s %s = dynamic_cast<%s>(", code.ptr(type), name,
+                    code.ptr(type));
+        }
+        n.getLeftOperand().accept(this);
+        code.write(");");
+        if (tag != null) includes.add("jre/java/util/Collection.h");
     }
 
     //JDT keeps the real pattern variable in getPatternVariable2(); the legacy
@@ -1574,6 +1594,78 @@ public class SourceVisitor extends ASTVisitor {
             if (v != null && v.getType().resolveBinding() != null) return v;
         }
         return n.getRightOperand();
+    }
+
+    //o instanceof R(c0, c1, ...) -- hoist the cast plus one declaration per
+    //pattern component; the condition tests that every cast succeeded
+    private void hoistRecordPattern(PatternInstanceofExpression n, RecordPattern rp) {
+        ITypeBinding type = rp.getPatternType() == null ? null : rp.getPatternType().resolveBinding();
+        if (type == null) return; //the visit() fallback logs and writes false
+        String ptr = "_pat" + (patternCnt++);
+        code.line("%s %s = dynamic_cast<%s>(", code.ptr(type), ptr, code.ptr(type));
+        n.getLeftOperand().accept(this);
+        code.write(");");
+        StringBuilder cond = new StringBuilder(ptr).append(" != nullptr");
+        hoistRecordComponents(rp, type, ptr, cond);
+        patternConds.put(n, cond.toString());
+    }
+
+    private void hoistRecordComponents(RecordPattern rp, ITypeBinding recType, String parentPtr,
+                                       StringBuilder cond) {
+        List<String> comps = recType == null ? null
+                : PreVisitor.RECORD_COMPONENTS.get(recType.getBinaryName());
+        List<Pattern> subs = rp.patterns();
+        for (int i = 0; i < subs.size(); i++) {
+            Pattern sub = subs.get(i);
+            //record pattern components are positional: component i of the record
+            String comp = comps != null && i < comps.size() ? comps.get(i) : null;
+            if (comp == null && sub instanceof TypePattern) {
+                //record declared outside the converted sources: fall back to the
+                //pattern variable name, which usually matches the component name
+                VariableDeclaration v2 = ((TypePattern) sub).getPatternVariable2();
+                SingleVariableDeclaration var = v2 instanceof SingleVariableDeclaration
+                        ? (SingleVariableDeclaration) v2 : ((TypePattern) sub).getPatternVariable();
+                if (var != null) comp = var.getName().getIdentifier();
+            }
+            if (comp == null) continue;
+            String accessor = Mapper.instance.mapMethodName(comp);
+            if (sub instanceof TypePattern) {
+                TypePattern tp = (TypePattern) sub;
+                VariableDeclaration v2 = tp.getPatternVariable2();
+                SingleVariableDeclaration var = v2 instanceof SingleVariableDeclaration
+                        ? (SingleVariableDeclaration) v2 : tp.getPatternVariable();
+                if (var == null) continue;
+                String name = Mapper.instance.mapParamName(var.getName().getIdentifier());
+                ITypeBinding vt = var.getType().resolveBinding();
+                code.line("%s %s = %s ? %s->%s() : %s;", code.ptr(vt), name, parentPtr,
+                        parentPtr, accessor, zeroOf(vt));
+                patternCasts.put(name, name);
+            }
+            else if (sub instanceof RecordPattern) {
+                RecordPattern nrp = (RecordPattern) sub;
+                ITypeBinding nt = nrp.getPatternType() == null ? null
+                        : nrp.getPatternType().resolveBinding();
+                if (nt == null) continue;
+                String cptr = "_pat" + (patternCnt++);
+                code.line("%s %s = %s ? dynamic_cast<%s>(%s->%s()) : nullptr;",
+                        code.ptr(nt), cptr, parentPtr, code.ptr(nt), parentPtr, accessor);
+                cond.append(" && ").append(cptr).append(" != nullptr");
+                hoistRecordComponents(nrp, nt, cptr, cond);
+            }
+        }
+    }
+
+    //default value for a hoisted pattern component when the cast failed; the
+    //value is never read because the pattern test short-circuits first
+    private static String zeroOf(ITypeBinding t) {
+        if (t == null || !t.isPrimitive()) return "nullptr";
+        switch (t.getName()) {
+            case "boolean": return "false";
+            case "char": return "0";
+            case "float":
+            case "double": return "0.0";
+            default: return "0";
+        }
     }
 
     @Override
@@ -1759,23 +1851,25 @@ public class SourceVisitor extends ASTVisitor {
     @Override
     public boolean visit(WhileStatement node) {
         LoopControl lc = takeLoopControl(node);
-        hoistPatterns(node.getExpression());
+        int hoisted = hoistPatterns(node.getExpression());
         code.line("while(");
         node.getExpression().accept(this);
         write(")");
         emitLoopBody(node.getBody(), lc);
+        if (hoisted > 0) code.line("}");
         return false;
     }
 
     @Override
     public boolean visit(DoStatement node) {
         LoopControl lc = takeLoopControl(node);
-        hoistPatterns(node.getExpression());
+        int hoisted = hoistPatterns(node.getExpression());
         code.line("do");
         emitLoopBody(node.getBody(), lc);
         code.line("while(");
         node.getExpression().accept(this);
         write(");");
+        if (hoisted > 0) code.line("}");
         return false;
     }
 
@@ -3230,6 +3324,11 @@ public class SourceVisitor extends ASTVisitor {
     //only test the hoisted pointer
     @Override
     public boolean visit(PatternInstanceofExpression node) {
+        String cond = patternConds.get(node);
+        if (cond != null) {
+            write(cond);
+            return false;
+        }
         String name = patternDecls.get(node);
         if (name != null) {
             write("%s != nullptr", name);

@@ -10,12 +10,18 @@ import com.mesut.j2cpp.util.TypeHelper;
 import org.eclipse.jdt.core.dom.*;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 //parses all sources and generates classMap
 public class PreVisitor {
+
+    //record component names by binary name, in declaration order; record
+    //patterns are positional, so the binding alone cannot provide this
+    public static final Map<String, List<String>> RECORD_COMPONENTS = new HashMap<>();
 
     public static CClass initType(ITypeBinding binding, CClass cc, CClass outer) {
         if (cc.initialized) return cc;
@@ -217,6 +223,20 @@ public class PreVisitor {
     }
 
     public void handle(CompilationUnit unit) {
+        unit.accept(new ASTVisitor(true) {
+            @Override
+            public boolean visit(RecordDeclaration rd) {
+                ITypeBinding b = rd.resolveBinding();
+                if (b != null) {
+                    List<String> names = new ArrayList<>();
+                    for (Object o : rd.recordComponents()) {
+                        names.add(((SingleVariableDeclaration) o).getName().getIdentifier());
+                    }
+                    RECORD_COMPONENTS.put(b.getBinaryName(), names);
+                }
+                return true;
+            }
+        });
         for (Object o : unit.types()) {
             AbstractTypeDeclaration decl = (AbstractTypeDeclaration) o;
             CClass cc = visitType(decl.resolveBinding(), null);

@@ -167,6 +167,7 @@ public class Converter {
         BindingMap.reset();
         StubGenerator.reset();
         Logger.reset();
+        PreVisitor.RECORD_COMPONENTS.clear();
         try {
             Files.createDirectories(destDir);
             Files.createDirectories(destSrc);
