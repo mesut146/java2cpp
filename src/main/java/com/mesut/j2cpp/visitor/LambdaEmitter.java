@@ -1,0 +1,148 @@
+package com.mesut.j2cpp.visitor;
+
+import com.mesut.j2cpp.Config;
+import com.mesut.j2cpp.Logger;
+import com.mesut.j2cpp.map.Mapper;
+import org.eclipse.jdt.core.dom.*;
+
+import java.util.List;
+
+/**
+ * Emits a lambda as a generated struct deriving the functional interface: the
+ * body is rendered against the enclosing instance (field and implicit method
+ * references go through _parent_ref), effectivel-final locals are captured as
+ * _capN fields, and the struct is appended to the translation unit's
+ * anonymous-declaration block. Owns the LambdaN name counter shared with the
+ * method/creation-reference paths. Extracted from SourceVisitor; output must
+ * stay byte-identical.
+ */
+final class LambdaEmitter {
+
+    private final SourceVisitor sv;
+    private int cnt;
+
+    LambdaEmitter(SourceVisitor sv) {
+        this.sv = sv;
+    }
+
+    String nextName() {
+        return "Lambda" + (cnt++);
+    }
+
+    void emit(LambdaExpression node) {
+
+        ITypeBinding iface = node.resolveTypeBinding();
+        IMethodBinding sam = iface == null ? null : iface.getFunctionalInterfaceMethod();
+        if (sam == null) {
+            Logger.log(sv.binding, "lambda has no functional interface: " + node);
+            sv.write("nullptr");
+            return;
+        }
+        sv.addTypeInclude(iface);
+        String name = nextName();
+        List<IVariableBinding> captures = sv.collectLambdaCaptures(node);
+        sv.anonCaptures.clear();
+        for (int i = 0; i < captures.size(); i++) {
+            sv.anonCaptures.put(captures.get(i), "_cap" + i);
+        }
+
+        //render the body against the enclosing instance so field and implicit
+        //method references go through _parent_ref
+        Code savedCode = sv.code;
+        boolean savedInLambda = sv.inLambdaBody;
+        ITypeBinding savedParent = sv.lambdaParent;
+        IMethodBinding savedMethod = sv.currentMethod;
+        boolean savedFallback = sv.needsFallbackReturn;
+        sv.code = new Code();
+        sv.inLambdaBody = true;
+        sv.lambdaParent = sv.binding;
+        sv.currentMethod = sam;
+        boolean voidBody = sam.getReturnType().getName().equals("void");
+        sv.needsFallbackReturn = false;
+        if (node.getBody() instanceof Expression) {
+            if (voidBody) {
+                ((Expression) node.getBody()).accept(sv);
+            }
+            else {
+                sv.write("return ");
+                sv.writeValue((Expression) node.getBody(), sam.getReturnType());
+            }
+            sv.write(";");
+        }
+        else {
+            node.getBody().accept(sv);
+        }
+        String body = sv.code.toString();
+        //a bare _parent_ref (lambda-captured this / Outer.this) also needs the field
+        boolean needsParent = body.contains(Config.parentName);
+        sv.code = savedCode;
+        sv.inLambdaBody = savedInLambda;
+        sv.lambdaParent = savedParent;
+        sv.currentMethod = savedMethod;
+        sv.needsFallbackReturn = savedFallback;
+        sv.anonCaptures.clear();
+
+        String ns = sv.cu.getPackage() == null ? "" : sv.cu.getPackage().getName().toString().replace(".", "::");
+        String ifaceType = sv.functionalInterfaceType(iface);
+        String parentType = sv.code.str(sv.binding);
+        StringBuilder decl = new StringBuilder();
+        if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
+        decl.append("struct ").append(name).append(" : public ").append(ifaceType).append(" {\n");
+        for (int i = 0; i < captures.size(); i++) {
+            decl.append("    ").append(sv.code.ptr(captures.get(i).getType()))
+                    .append(" _cap").append(i).append(";\n");
+        }
+        if (needsParent) {
+            decl.append("    ").append(parentType).append("* ").append(Config.parentName).append(";\n");
+        }
+        decl.append("    ").append(name).append("(");
+        boolean firstParam = true;
+        for (int i = 0; i < captures.size(); i++) {
+            if (!firstParam) decl.append(", ");
+            decl.append(sv.code.ptr(captures.get(i).getType())).append(" _cap").append(i);
+            firstParam = false;
+        }
+        if (needsParent) {
+            if (!firstParam) decl.append(", ");
+            decl.append(parentType).append("* ").append(Config.parentName);
+            firstParam = false;
+        }
+        decl.append(")");
+        boolean firstInit = true;
+        for (int i = 0; i < captures.size(); i++) {
+            decl.append(firstInit ? " : " : ", ").append("_cap").append(i).append("(_cap").append(i).append(")");
+            firstInit = false;
+        }
+        if (needsParent) {
+            decl.append(firstInit ? " : " : ", ")
+                    .append(Config.parentName).append("(").append(Config.parentName).append(")");
+        }
+        decl.append(" {}\n");
+        String ret = voidBody ? "void" : sv.code.ptr(sam.getReturnType());
+        decl.append("    ").append(ret).append(" ")
+                .append(Mapper.instance.mapMethodName(sam.getName())).append("(");
+        ITypeBinding[] samParams = sam.getParameterTypes();
+        for (int i = 0; i < node.parameters().size(); i++) {
+            VariableDeclaration p = (VariableDeclaration) node.parameters().get(i);
+            if (i > 0) decl.append(", ");
+            ITypeBinding ptype = i < samParams.length ? samParams[i] : null;
+            decl.append(ptype == null ? "auto" : sv.code.ptr(ptype)).append(" ")
+                    .append(Mapper.instance.mapParamName(p.getName().getIdentifier()));
+        }
+        decl.append(") {\n").append(body).append("\n    }\n};\n");
+        if (!ns.isEmpty()) decl.append("}\n");
+        decl.append("\n");
+        sv.anonyDecls.append(decl);
+
+        sv.write("new %s(", name);
+        for (int i = 0; i < captures.size(); i++) {
+            if (i > 0) sv.write(", ");
+            sv.write(captures.get(i).getName());
+        }
+        if (needsParent) {
+            if (!captures.isEmpty()) sv.write(", ");
+            sv.write("this");
+        }
+        sv.write(")");
+    }
+}

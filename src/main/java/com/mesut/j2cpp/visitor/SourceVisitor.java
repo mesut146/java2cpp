@@ -88,7 +88,8 @@ public class SourceVisitor extends ASTVisitor {
     //synchronized lowering (monitor locks), extracted for readability
     final SyncEmitter sync = new SyncEmitter(this);
     //lambda bodies render with the enclosing instance behind _parent_ref
-    int lambdaCnt = 0;
+    //lambda/method-reference struct emission, extracted for readability
+    final LambdaEmitter lambdas = new LambdaEmitter(this);
     boolean inLambdaBody;
     ITypeBinding lambdaParent;
 
@@ -1047,7 +1048,7 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
-    private void addTypeInclude(ITypeBinding type) {
+    void addTypeInclude(ITypeBinding type) {
         if (type == null || type.isPrimitive() || type.isArray()) return;
         if (type.isFromSource() && type.getBinaryName() != null) {
             String header = type.getBinaryName().replace("$", "_").replace(".", "/") + ".h";
@@ -2132,126 +2133,14 @@ public class SourceVisitor extends ASTVisitor {
     //interface, capturing the referenced locals and the enclosing instance.
     @Override
     public boolean visit(LambdaExpression node) {
-        ITypeBinding iface = node.resolveTypeBinding();
-        IMethodBinding sam = iface == null ? null : iface.getFunctionalInterfaceMethod();
-        if (sam == null) {
-            Logger.log(this.binding, "lambda has no functional interface: " + node);
-            write("nullptr");
-            return false;
-        }
-        addTypeInclude(iface);
-        String name = "Lambda" + (lambdaCnt++);
-        List<IVariableBinding> captures = collectLambdaCaptures(node);
-        anonCaptures.clear();
-        for (int i = 0; i < captures.size(); i++) {
-            anonCaptures.put(captures.get(i), "_cap" + i);
-        }
-
-        //render the body against the enclosing instance so field and implicit
-        //method references go through _parent_ref
-        Code savedCode = code;
-        boolean savedInLambda = inLambdaBody;
-        ITypeBinding savedParent = lambdaParent;
-        IMethodBinding savedMethod = currentMethod;
-        boolean savedFallback = needsFallbackReturn;
-        code = new Code();
-        inLambdaBody = true;
-        lambdaParent = this.binding;
-        currentMethod = sam;
-        boolean voidBody = sam.getReturnType().getName().equals("void");
-        needsFallbackReturn = false;
-        if (node.getBody() instanceof Expression) {
-            if (voidBody) {
-                ((Expression) node.getBody()).accept(this);
-            }
-            else {
-                write("return ");
-                writeValue((Expression) node.getBody(), sam.getReturnType());
-            }
-            write(";");
-        }
-        else {
-            node.getBody().accept(this);
-        }
-        String body = code.toString();
-        //a bare _parent_ref (lambda-captured this / Outer.this) also needs the field
-        boolean needsParent = body.contains(Config.parentName);
-        code = savedCode;
-        inLambdaBody = savedInLambda;
-        lambdaParent = savedParent;
-        currentMethod = savedMethod;
-        needsFallbackReturn = savedFallback;
-        anonCaptures.clear();
-
-        String ns = cu.getPackage() == null ? "" : cu.getPackage().getName().toString().replace(".", "::");
-        String ifaceType = functionalInterfaceType(iface);
-        String parentType = code.str(this.binding);
-        StringBuilder decl = new StringBuilder();
-        if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
-        decl.append("struct ").append(name).append(" : public ").append(ifaceType).append(" {\n");
-        for (int i = 0; i < captures.size(); i++) {
-            decl.append("    ").append(code.ptr(captures.get(i).getType()))
-                    .append(" _cap").append(i).append(";\n");
-        }
-        if (needsParent) {
-            decl.append("    ").append(parentType).append("* ").append(Config.parentName).append(";\n");
-        }
-        decl.append("    ").append(name).append("(");
-        boolean firstParam = true;
-        for (int i = 0; i < captures.size(); i++) {
-            if (!firstParam) decl.append(", ");
-            decl.append(code.ptr(captures.get(i).getType())).append(" _cap").append(i);
-            firstParam = false;
-        }
-        if (needsParent) {
-            if (!firstParam) decl.append(", ");
-            decl.append(parentType).append("* ").append(Config.parentName);
-            firstParam = false;
-        }
-        decl.append(")");
-        boolean firstInit = true;
-        for (int i = 0; i < captures.size(); i++) {
-            decl.append(firstInit ? " : " : ", ").append("_cap").append(i).append("(_cap").append(i).append(")");
-            firstInit = false;
-        }
-        if (needsParent) {
-            decl.append(firstInit ? " : " : ", ")
-                    .append(Config.parentName).append("(").append(Config.parentName).append(")");
-        }
-        decl.append(" {}\n");
-        String ret = voidBody ? "void" : code.ptr(sam.getReturnType());
-        decl.append("    ").append(ret).append(" ")
-                .append(Mapper.instance.mapMethodName(sam.getName())).append("(");
-        ITypeBinding[] samParams = sam.getParameterTypes();
-        for (int i = 0; i < node.parameters().size(); i++) {
-            VariableDeclaration p = (VariableDeclaration) node.parameters().get(i);
-            if (i > 0) decl.append(", ");
-            ITypeBinding ptype = i < samParams.length ? samParams[i] : null;
-            decl.append(ptype == null ? "auto" : code.ptr(ptype)).append(" ")
-                    .append(Mapper.instance.mapParamName(p.getName().getIdentifier()));
-        }
-        decl.append(") {\n").append(body).append("\n    }\n};\n");
-        if (!ns.isEmpty()) decl.append("}\n");
-        decl.append("\n");
-        anonyDecls.append(decl);
-
-        write("new %s(", name);
-        for (int i = 0; i < captures.size(); i++) {
-            if (i > 0) write(", ");
-            write(captures.get(i).getName());
-        }
-        if (needsParent) {
-            if (!captures.isEmpty()) write(", ");
-            write("this");
-        }
-        write(")");
+        lambdas.emit(node);
         return false;
     }
 
     //a lambda's target type can be a wildcard parameterization such as
     //Comparator<? super String>; the generated struct must name the concrete
     //type (Comparator<String*>) or its method will not override the pure virtual
-    private String functionalInterfaceType(ITypeBinding iface) {
+    String functionalInterfaceType(ITypeBinding iface) {
         if (iface == null) return "auto";
         CType raw = TypeVisitor.fromBinding(iface.getErasure());
         String base = raw.toString();
@@ -2333,7 +2222,7 @@ public class SourceVisitor extends ASTVisitor {
         }
         addTypeInclude(created);
         addTypeInclude(iface);
-        String name = "Lambda" + (lambdaCnt++);
+        String name = lambdas.nextName();
         ITypeBinding[] samParams = sam.getParameterTypes();
         boolean samVoid = "void".equals(sam.getReturnType().getName());
         String ns = packageNamespace();
@@ -2417,7 +2306,7 @@ public class SourceVisitor extends ASTVisitor {
             write("nullptr");
             return;
         }
-        String name = "Lambda" + (lambdaCnt++);
+        String name = lambdas.nextName();
         String samName = Mapper.instance.mapMethodName(sam.getName());
         String targetName = Mapper.instance.mapMethodName(target.getName());
         boolean samVoid = "void".equals(sam.getReturnType().getName());
@@ -2511,7 +2400,7 @@ public class SourceVisitor extends ASTVisitor {
         return call;
     }
 
-    private List<IVariableBinding> collectLambdaCaptures(LambdaExpression node) {
+    List<IVariableBinding> collectLambdaCaptures(LambdaExpression node) {
         Set<IVariableBinding> declared = new HashSet<>();
         for (Object p : node.parameters()) {
             IBinding b = ((VariableDeclaration) p).resolveBinding();
@@ -2815,7 +2704,7 @@ public class SourceVisitor extends ASTVisitor {
     }
 
     //Java boxing/unboxing is implicit; make it explicit in the generated C++
-    private void writeValue(Expression e, ITypeBinding target) {
+    void writeValue(Expression e, ITypeBinding target) {
         if (Config.useMappers) {
             ITypeBinding et = e == null ? null : e.resolveTypeBinding();
             //a mapped wrapper (Integer -> int) behaves like a primitive here
