@@ -1237,7 +1237,17 @@ public class SourceVisitor extends ASTVisitor {
         else {
             node.getLeftHandSide().accept(this);
             write(node.getOperator().toString());
-            acceptOperand(node.getRightHandSide());
+            ITypeBinding lhsType = node.getLeftHandSide().resolveTypeBinding();
+            Expression rhs = node.getRightHandSide();
+            if (node.getOperator().toString().equals("=") && lhsType != null
+                    && "java.lang.Object".equals(lhsType.getQualifiedName())) {
+                //plain assignment to an Object-typed target: autobox a primitive
+                //RHS, like Java does (declarations and call args already box)
+                writeValue(rhs, lhsType);
+            }
+            else {
+                acceptOperand(rhs);
+            }
         }
         return false;
     }
