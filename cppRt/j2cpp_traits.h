@@ -1,5 +1,8 @@
 #pragma once
 
+//runtime helpers called from GENERATED code (the converter emits these names in
+//converted .cpp files and mapper JSONs), not from hand-written sources
+
 //compile-time checks used by generated code
 #include <type_traits>
 

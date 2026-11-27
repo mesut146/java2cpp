@@ -1,5 +1,8 @@
 #pragma once
 
+//runtime helpers called from GENERATED code (the converter emits these names in
+//converted .cpp files and mapper JSONs), not from hand-written sources
+
 //java.lang.Throwable backend, stack traces and try-with-resources guard
 #include <cstdlib>
 #include <cxxabi.h>

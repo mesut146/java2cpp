@@ -1,5 +1,8 @@
 #pragma once
 
+//runtime helpers called from GENERATED code (the converter emits these names in
+//converted .cpp files and mapper JSONs), not from hand-written sources
+
 //console and java.io stream helpers
 #include <fstream>
 #include <iostream>

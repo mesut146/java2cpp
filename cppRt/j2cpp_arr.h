@@ -1,5 +1,8 @@
 #pragma once
 
+//runtime helpers called from GENERATED code (the converter emits these names in
+//converted .cpp files and mapper JSONs), not from hand-written sources
+
 //array creation, collection factories, System.arraycopy and bit helpers
 #include <cstring>
 #include <initializer_list>

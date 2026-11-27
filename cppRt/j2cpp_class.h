@@ -1,5 +1,8 @@
 #pragma once
 
+//runtime helpers called from GENERATED code (the converter emits these names in
+//converted .cpp files and mapper JSONs), not from hand-written sources
+
 //Minimal java.lang.Class replacement used by the bundled mappers. Reflection is
 //not implemented; class literals and Class.forName keep the Java type name.
 #include <functional>

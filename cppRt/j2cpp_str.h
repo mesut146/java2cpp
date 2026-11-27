@@ -1,5 +1,8 @@
 #pragma once
 
+//runtime helpers called from GENERATED code (the converter emits these names in
+//converted .cpp files and mapper JSONs), not from hand-written sources
+
 //Java String / String.format / StringBuilder helpers used by the bundled mappers
 #include <algorithm>
 #include <cctype>
