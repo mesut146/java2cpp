@@ -246,6 +246,10 @@ public class StubGenerator {
             for (String include : jreHeaders) header.includes.add(include);
             header.setNs(cc.getType().ns);
             header.setClass(cc);
+            //the Object stub carries the intrinsic monitor for synchronized
+            if (cc.getType() != null && "java.lang.Object".equals(cc.getType().realName)) {
+                header.includes.add("<mutex>");
+            }
             try {
                 Util.writeHeader(header, dir);
             } catch (IOException e) {

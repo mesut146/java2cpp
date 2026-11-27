@@ -83,6 +83,12 @@ public class SourceVisitor extends ASTVisitor {
     Map<PatternInstanceofExpression, String> patternConds = new IdentityHashMap<>();
     int patternCnt;
     int hoistCnt;
+    //synchronized lowering: unique names for monitor temps and lock guards
+    int syncCnt;
+    //set around a synchronized method body so visit(Block) emits the entry
+    //lock: -1 none, 0 instance method (lock this), 1 static method (lock a
+    //function-local static mutex, since C++ has no Class object to lock)
+    int pendingSync = -1;
     //lambda bodies render with the enclosing instance behind _parent_ref
     int lambdaCnt = 0;
     boolean inLambdaBody;
@@ -876,7 +882,14 @@ public class SourceVisitor extends ASTVisitor {
         needsFallbackReturn = !b.isConstructor() && !b.getReturnType().getName().equals("void");
         currentMethodBody = node.getBody();
         currentWildcards = wildcards;
+        //a synchronized method locks its monitor for the whole body; visit(Block)
+        //emits the guard as the first line of the method body
+        if (Modifier.isSynchronized(b.getModifiers())) {
+            pendingSync = Modifier.isStatic(b.getModifiers()) ? 1 : 0;
+            includes.add("<mutex>");
+        }
         node.getBody().accept(this);
+        pendingSync = -1;
         currentWildcards = null;
         needsFallbackReturn = false;
         currentMethodBody = null;
@@ -896,6 +909,19 @@ public class SourceVisitor extends ASTVisitor {
         //block = n;
         code.line("{\n");
         code.up();
+        if (pendingSync >= 0) {
+            //synchronized method: lock this->j2cpp_monitor, or a per-method
+            //static mutex for static methods (the JVM would lock the Class)
+            int sn = syncCnt++;
+            if (pendingSync == 0) {
+                code.line("std::lock_guard<std::recursive_mutex> _j2cpp_lock%d(this->j2cpp_monitor);", sn);
+            }
+            else {
+                code.line("static std::recursive_mutex _j2cpp_smon%d;", sn);
+                code.line("std::lock_guard<std::recursive_mutex> _j2cpp_lock%d(_j2cpp_smon%d);", sn, sn);
+            }
+            pendingSync = -1;
+        }
         if (n == currentMethodBody && currentWildcards != null) {
             for (int i = 0; i < currentWildcards.names.size(); i++) {
                 ITypeBinding bound = currentWildcards.bound(i);
@@ -2153,11 +2179,33 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(SynchronizedStatement node) {
-        Logger.log(this.binding, "synchronized is not supported: " + node);
-        code.line("/* synchronized ");
+        ITypeBinding exprType = node.getExpression().resolveTypeBinding();
+        //arrays are std::vector in the runtime and mapped jre types (mapper
+        //mode String/boxed values) are C++ values: neither carries a monitor,
+        //so only source-class monitors can be locked
+        boolean canLock = exprType == null || (!exprType.isArray()
+                && (!Config.useMappers || exprType.isFromSource()));
+        if (!canLock) {
+            Logger.log(this.binding, "synchronized on " + exprType + " has no monitor, lowered to a comment: " + node);
+            code.line("/* synchronized ");
+            node.getExpression().accept(this);
+            code.write(" */");
+            node.getBody().accept(this);
+            return false;
+        }
+        //Java evaluates the monitor expression once, then locks the object's
+        //reentrant intrinsic monitor for the duration of the body
+        includes.add("<mutex>");
+        int n = syncCnt++;
+        code.line("{");
+        code.up();
+        code.line("auto* _j2cpp_mon%d = ", n);
         node.getExpression().accept(this);
-        code.write(" */");
+        code.write(";");
+        code.line("std::lock_guard<std::recursive_mutex> _j2cpp_lock%d(_j2cpp_mon%d->j2cpp_monitor);", n, n);
         node.getBody().accept(this);
+        code.down();
+        code.line("}");
         return false;
     }
 

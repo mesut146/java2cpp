@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mutex>
 #include <string>
 
 namespace java{
@@ -12,6 +13,15 @@ class Object {
     public:
 
     virtual ~Object() = default;
+    //intrinsic monitor: Java's synchronized blocks/methods lock the object's
+    //monitor, which is reentrant; std::recursive_mutex gives exactly that.
+    //Java never copies objects, so copies (e.g. throw *exc) get a fresh monitor.
+    std::recursive_mutex j2cpp_monitor;
+    Object() = default;
+    Object(const Object&) : j2cpp_monitor() {}
+    Object(Object&&) : j2cpp_monitor() {}
+    Object& operator=(const Object&) { return *this; }
+    Object& operator=(Object&&) { return *this; }
     //JVM format: getClass().getName() + "@" + Integer.toHexString(hashCode()).
     //Declared here, defined in Object.cpp (String must be complete to build
     //the result); the dynamic name comes from the j2cppClassName hook.
