@@ -33,18 +33,33 @@ public class Logger {
         log(String.format("'%s' %s", cc.getType(), msg));
         hasErrors = true;
     }
-    
+
     public static void log(ITypeBinding cc, String msg) {
         log(String.format("'%s' %s", cc.getBinaryName(), msg));
         hasErrors = true;
     }
-    
+
 
     public static void log(String msg) {
         if (writer != null) {
             writer.println(msg);
             writer.flush();
         }
+    }
+
+    //a warning is logged but does not fail the conversion (hasErrors stays
+    //false): used for informational notes and mapper hints, while log(...)
+    //marks constructs the converter could not lower faithfully
+    public static void warn(CClass cc, String msg) {
+        warn(String.format("'%s' %s", cc.getType(), msg));
+    }
+
+    public static void warn(ITypeBinding cc, String msg) {
+        warn(String.format("'%s' %s", cc.getBinaryName(), msg));
+    }
+
+    public static void warn(String msg) {
+        log("warning: " + msg);
     }
 
     public static void logBinding(CClass cc, String name) {

@@ -1060,7 +1060,7 @@ public class SourceVisitor extends ASTVisitor {
         anonyDecls.append("}\n\n");
 
         localClasses.put(type.getBinaryName(), new LocalClass(name, captures, needsParent));
-        Logger.log(this.binding, "local class generated as " + name);
+        Logger.warn(this.binding, "local class generated as " + name);
         return false;
     }
 
@@ -2851,7 +2851,7 @@ public class SourceVisitor extends ASTVisitor {
             }
             anonyDecls.append(" {}\n").append(body).append("};\n");
             anonyDecls.append("}\n\n");
-            Logger.log(this.binding, "anonymous class body generated as " + name);
+            Logger.warn(this.binding, "anonymous class body generated as " + name);
             write(direct ? "%s(" : "new %s(", name);
             //pass captured values first, followed by base constructor arguments
             for (int i = 0; i < captures.size(); i++) {

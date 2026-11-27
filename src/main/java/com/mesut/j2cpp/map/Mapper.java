@@ -286,7 +286,7 @@ public class Mapper {
             }
         }
         if (info.warning != null) {
-            Logger.log(cc, info.warning);
+            Logger.warn(cc, info.warning);
         }
         return result;
     }

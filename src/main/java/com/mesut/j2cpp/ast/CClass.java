@@ -197,7 +197,7 @@ public class CClass extends CStatement {
         int size = all.size();
         all = all.stream().filter(t -> !t.mapped).collect(Collectors.toList());
         if (all.size() != size) {
-            Logger.log(getType() + "these base types mapped and not printed -> " + all.stream().filter(t -> t.mapped).collect(Collectors.toList()));
+            Logger.warn(getType() + "these base types mapped and not printed -> " + all.stream().filter(t -> t.mapped).collect(Collectors.toList()));
         }
         if (!all.isEmpty()) {
             getScope(all);
