@@ -170,14 +170,9 @@ public class CClass extends CStatement {
                 .append(" toString() { ").append(toStringBody).append(" }\n");
         sb.append(ind).append("virtual bool equals(Object* o) { return this == o; }\n");
         sb.append(ind).append("virtual int hashCode() { return 0; }\n");
-        //intrinsic monitor for synchronized blocks/methods (reentrant, like the JVM's);
-        //Java never copies objects, so copies (e.g. throw *exc) get a fresh monitor
-        sb.append(ind).append("std::recursive_mutex j2cpp_monitor;\n");
-        sb.append(ind).append("Object() = default;\n");
-        sb.append(ind).append("Object(const Object&) : j2cpp_monitor() {}\n");
-        sb.append(ind).append("Object(Object&&) : j2cpp_monitor() {}\n");
-        sb.append(ind).append("Object& operator=(const Object&) { return *this; }\n");
-        sb.append(ind).append("Object& operator=(Object&&) { return *this; }\n");
+        //note: the lib/java/lang/Object.h stub file itself is written by
+        //JreRuntime.ensureObjectHeader, which also adds the j2cpp_monitor
+        //member; this branch only covers in-memory printing of the class
     }
 
     public void printDecl(StringBuilder sb) {

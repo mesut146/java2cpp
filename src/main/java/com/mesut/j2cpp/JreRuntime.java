@@ -136,9 +136,13 @@ public final class JreRuntime {
 
     //in mapper mode generated headers still inherit from java::lang::Object, and
     //common.h includes it to define the boxing helpers; make sure the stub exists
-    //even when no converted source mentions Object explicitly. The stub needs
-    //inline bodies: mapper mode does not link the jre/ .cpp definitions, so it
-    //must not be a copy of the (now declaration-only) jre/java/lang/Object.h.
+    //even when no converted source mentions Object explicitly. This is the SINGLE
+    //writer of lib/java/lang/Object.h (StubGenerator skips Object): the stub needs
+    //inline bodies because mapper mode does not link the jre/ .cpp definitions, so
+    //it must not be a copy of the (now declaration-only) jre/java/lang/Object.h.
+    //The j2cpp_monitor member backs synchronized blocks/methods (reentrant, like
+    //the JVM's intrinsic monitor); Java never copies objects, so the copy/move ops
+    //give copies (e.g. throw *exc) a fresh monitor.
     public static void ensureObjectHeader(Path destDir) throws IOException {
         if (!Config.useMappers) return;
         Path target = destDir.resolve("lib/java/lang/Object.h");
@@ -146,30 +150,32 @@ public final class JreRuntime {
         Files.createDirectories(target.getParent());
         String stub = "#pragma once\n"
                 + "\n"
-                + "#include <mutex>\n"
                 + "#include <string>\n"
                 + "#include <vector>\n"
                 + "#include <unordered_set>\n"
                 + "#include <unordered_map>\n"
+                + "#include <mutex>\n"
                 + "\n"
                 + "namespace java{\n"
                 + "namespace lang{\n"
+                + "\n"
                 + "class Object\n"
                 + "{\n"
                 + "    public:\n"
                 + "    virtual ~Object() = default;\n"
+                + "    virtual std::string* toString() { return new std::string(\"java.lang.Object\"); }\n"
+                + "    virtual bool equals(Object* o) { return this == o; }\n"
+                + "    virtual int hashCode() { return 0; }\n"
                 + "    std::recursive_mutex j2cpp_monitor;\n"
                 + "    Object() = default;\n"
                 + "    Object(const Object&) : j2cpp_monitor() {}\n"
                 + "    Object(Object&&) : j2cpp_monitor() {}\n"
                 + "    Object& operator=(const Object&) { return *this; }\n"
                 + "    Object& operator=(Object&&) { return *this; }\n"
-                + "    virtual std::string* toString() { return new std::string(\"java.lang.Object\"); }\n"
-                + "    virtual bool equals(Object* o) { return this == o; }\n"
-                + "    virtual int hashCode() { return 0; }\n"
                 + "};//class Object\n"
-                + "}//namespace lang\n"
-                + "}//namespace java\n";
+                + "\n"
+                + "}//namespace java\n"
+                + "}//namespace lang\n";
         Files.write(target, stub.getBytes(StandardCharsets.UTF_8));
     }
 

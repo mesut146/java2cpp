@@ -235,6 +235,13 @@ public class StubGenerator {
             if (JreRuntime.isImplemented(cc.getType().realName)) continue;
             String headerPath = cc.getHeaderPath();
             if (headerPath == null) continue;
+            //java.lang.Object's stub file is written once by
+            //JreRuntime.ensureObjectHeader (single writer, so the monitor
+            //member cannot drift); here it only contributes its forward
+            if (cc.getType() != null && "java.lang.Object".equals(cc.getType().realName)) {
+                forwardHeader.forwardDeclarator.add(cc);
+                continue;
+            }
             CHeader header = new CHeader(headerPath);
             Set<String> jreHeaders = new LinkedHashSet<>();
             collectBaseIncludes(cc, jreHeaders);
@@ -246,10 +253,6 @@ public class StubGenerator {
             for (String include : jreHeaders) header.includes.add(include);
             header.setNs(cc.getType().ns);
             header.setClass(cc);
-            //the Object stub carries the intrinsic monitor for synchronized
-            if (cc.getType() != null && "java.lang.Object".equals(cc.getType().realName)) {
-                header.includes.add("<mutex>");
-            }
             try {
                 Util.writeHeader(header, dir);
             } catch (IOException e) {
