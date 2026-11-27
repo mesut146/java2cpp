@@ -1,0 +1,162 @@
+package com.mesut.j2cpp.visitor;
+
+import com.mesut.j2cpp.Config;
+import com.mesut.j2cpp.Logger;
+import com.mesut.j2cpp.StubGenerator;
+import org.eclipse.jdt.core.dom.*;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Emits 'new T(...)': plain source classes, local classes (with captured
+ * values and the enclosing instance), inner-class enclosing arguments,
+ * mapper-mapped creations, and anonymous classes (rendered as a generated
+ * named subclass appended to the translation unit's anonymous-declaration
+ * block). Extracted from SourceVisitor; output must stay byte-identical.
+ */
+final class InstanceCreationEmitter {
+
+    private final SourceVisitor sv;
+
+    InstanceCreationEmitter(SourceVisitor sv) {
+        this.sv = sv;
+    }
+
+    void emit(ClassInstanceCreation node) {
+
+        boolean direct = sv.emitThrowTemporary;
+        sv.emitThrowTemporary = false;//nested new expressions are unaffected
+        ITypeBinding binding = node.getType().resolveBinding();
+        ITypeBinding[] ctorParams = sv.ctorParamTypes(node);
+        if (binding == null) {
+            Logger.logBinding(sv.binding, node.toString());
+            sv.write(direct ? "%s(" : "new %s(", node.getType());
+            sv.args(node.arguments(), ctorParams);
+            sv.write(")");
+            return;
+        }
+        sv.addLibInclude(binding);
+        if (binding.isFromSource() && binding.getBinaryName() != null) {
+            String header = binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h";
+            if (!sv.selfHeaders.contains(header)) sv.includes.add(header);
+        }
+        if (!binding.isFromSource() && Config.writeLibHeader && node.resolveConstructorBinding() != null) {
+            StubGenerator.instance.addMethod(node.resolveConstructorBinding());
+        }
+        List<String> mapped = sv.mapped(node);
+        if (mapped != null) {
+            if (direct) {
+                //mapper targets may start with new; a throw needs a temporary
+                mapped = new ArrayList<>(mapped);
+                int last = mapped.size() - 1;
+                String line = mapped.get(last);
+                if (line.startsWith("new ")) {
+                    mapped.set(last, line.substring(4));
+                }
+            }
+            sv.emit(node, mapped);
+            return;
+        }
+        boolean inner = node.getAnonymousClassDeclaration() != null || !Modifier.isStatic(binding.getModifiers()) && binding.isNested();
+        if (node.getAnonymousClassDeclaration() == null) {
+            SourceVisitor.LocalClass lc = binding.getBinaryName() == null ? null : sv.localClasses.get(binding.getBinaryName());
+            if (lc != null) {
+                //local class: pass captured values (and enclosing instance) to the generated struct
+                sv.includes.remove(binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h");
+                sv.write(direct ? "%s(" : "new %s(", lc.name);
+                for (int i = 0; i < lc.captures.size(); i++) {
+                    if (i > 0) sv.write(", ");
+                    sv.write(lc.captures.get(i).getName());
+                }
+                if (lc.needsParent) {
+                    if (!lc.captures.isEmpty()) sv.write(", ");
+                    sv.writeEnclosingInstance(node);
+                }
+                if ((!lc.captures.isEmpty() || lc.needsParent) && !node.arguments().isEmpty()) sv.write(", ");
+                sv.args(node.arguments(), ctorParams);
+                sv.write(")");
+                return;
+            }
+            sv.write(direct ? "%s(" : "new %s(", node.getType().resolveBinding());
+            sv.args(node.arguments(), ctorParams);
+            if (inner) {
+                if (!node.arguments().isEmpty()) sv.write(", ");
+                sv.writeEnclosingInstance(node);
+            }
+            sv.write(")");
+        }
+        else {
+            //anonymous bodies are dropped: emit a named subclass of the base type
+            String name = "Anon" + sv.anonyCnt++;
+            if (binding.isFromSource() && binding.getBinaryName() != null) {
+                sv.includes.add(binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h");
+            }
+            else {
+                sv.addLibInclude(binding);
+            }
+            String ns = sv.cu.getPackage() == null ? "" : sv.cu.getPackage().getName().toString().replace(".", "::");
+            String baseType = sv.code.str(binding);
+            sv.includes.add("<utility>");
+            //collect effectively-final locals captured by the anonymous body
+            List<IVariableBinding> captures = sv.collectCaptures(node.getAnonymousClassDeclaration());
+            sv.anonCaptures.clear();
+            for (int i = 0; i < captures.size(); i++) {
+                sv.anonCaptures.put(captures.get(i), "_cap" + i);
+            }
+            //render the anonymous class body's methods into the generated subclass
+            String body = sv.renderAnonyBody(node.getAnonymousClassDeclaration(), binding);
+            sv.anonCaptures.clear();
+
+            //anon bodies may reference fields of the enclosing class via _parent_ref
+            boolean needsParent = body.contains(Config.parentName + "->");
+            String enclosing = sv.binding == null ? null : sv.cnameOf(sv.binding);
+            sv.anonyDecls.append("namespace ").append(ns).append(" {\n");
+            if (needsParent && enclosing != null) {
+                sv.anonyDecls.append("class ").append(enclosing).append(";\n");
+            }
+            sv.anonyDecls.append("struct ").append(name).append(" : public ").append(baseType).append(" {\n");
+            for (int i = 0; i < captures.size(); i++) {
+                IVariableBinding cap = captures.get(i);
+                sv.anonyDecls.append("    ").append(sv.code.ptr(cap.getType())).append(" _cap").append(i).append(";\n");
+            }
+            if (needsParent && enclosing != null) {
+                sv.anonyDecls.append("    ").append(enclosing).append("* ").append(Config.parentName).append(";\n");
+            }
+            sv.anonyDecls.append("    template <typename... Args> ").append(name).append("(");
+            for (int i = 0; i < captures.size(); i++) {
+                if (i > 0) sv.anonyDecls.append(", ");
+                sv.anonyDecls.append(sv.code.ptr(captures.get(i).getType())).append(" _cap").append(i);
+            }
+            if (needsParent && enclosing != null) {
+                if (!captures.isEmpty()) sv.anonyDecls.append(", ");
+                sv.anonyDecls.append(enclosing).append("* ").append(Config.parentName);
+            }
+            if (!captures.isEmpty() || needsParent) sv.anonyDecls.append(", ");
+            sv.anonyDecls.append("Args&&... args) : ").append(baseType)
+                    .append("(std::forward<Args>(args)...)");
+            for (int i = 0; i < captures.size(); i++) {
+                sv.anonyDecls.append(", _cap").append(i).append("(_cap").append(i).append(")");
+            }
+            if (needsParent && enclosing != null) {
+                sv.anonyDecls.append(", ").append(Config.parentName).append("(").append(Config.parentName).append(")");
+            }
+            sv.anonyDecls.append(" {}\n").append(body).append("};\n");
+            sv.anonyDecls.append("}\n\n");
+            Logger.warn(sv.binding, "anonymous class body generated as " + name);
+            sv.write(direct ? "%s(" : "new %s(", name);
+            //pass captured values first, followed by base constructor arguments
+            for (int i = 0; i < captures.size(); i++) {
+                if (i > 0) sv.write(", ");
+                sv.write(captures.get(i).getName());
+            }
+            if (needsParent && enclosing != null) {
+                if (!captures.isEmpty()) sv.write(", ");
+                sv.write("this");
+            }
+            if ((!captures.isEmpty() || needsParent) && !node.arguments().isEmpty()) sv.write(", ");
+            sv.args(node.arguments(), ctorParams);
+            sv.write(")");
+        }
+    }
+}

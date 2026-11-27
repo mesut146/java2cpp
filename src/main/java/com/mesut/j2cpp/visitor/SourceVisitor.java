@@ -45,6 +45,8 @@ public class SourceVisitor extends ASTVisitor {
     SwitchStatement switchNode;
     String switchEndLabel;
     boolean emitThrowTemporary;
+    //new-expression lowering, extracted for readability
+    final InstanceCreationEmitter creations = new InstanceCreationEmitter(this);
     StringBuilder anonyDecls = new StringBuilder();
     //label handling: C++ has no labeled break/continue, so labeled loops are
     //emitted with an end label and a continue label inside the loop body
@@ -174,7 +176,7 @@ public class SourceVisitor extends ASTVisitor {
         return res;
     }
 
-    private void addLibInclude(ITypeBinding type) {
+    void addLibInclude(ITypeBinding type) {
         if (type == null || !Config.writeLibHeader || type.isFromSource()) return;
         String name = type.getBinaryName();
         if (name == null) return;
@@ -195,7 +197,7 @@ public class SourceVisitor extends ASTVisitor {
 
     //collect locals referenced in the anonymous class body that are declared
     //outside it (Java effectively-final captures), in stable order
-    private List<IVariableBinding> collectCaptures(AnonymousClassDeclaration anon) {
+    List<IVariableBinding> collectCaptures(AnonymousClassDeclaration anon) {
         Set<IVariableBinding> local = new HashSet<>();
         for (Object o : anon.bodyDeclarations()) {
             if (o instanceof MethodDeclaration) {
@@ -398,7 +400,7 @@ public class SourceVisitor extends ASTVisitor {
     //render the method bodies declared inside an anonymous class as C++ method
     //definitions on the generated subclass. Captured locals are rewritten to the
     //corresponding generated fields (see anonCaptures).
-    private String renderAnonyBody(AnonymousClassDeclaration anon, ITypeBinding base) {
+    String renderAnonyBody(AnonymousClassDeclaration anon, ITypeBinding base) {
         StringBuilder out = new StringBuilder();
         ITypeBinding savedBinding = binding;
         IMethodBinding savedMethod = currentMethod;
@@ -439,7 +441,7 @@ public class SourceVisitor extends ASTVisitor {
         return b != null && b.getKind() == IBinding.TYPE;
     }
 
-    private List<String> mapped(ClassInstanceCreation node) {
+    List<String> mapped(ClassInstanceCreation node) {
         if (!Config.useMappers) return null;
         IMethodBinding b = node.resolveConstructorBinding();
         if (b == null || b.getDeclaringClass().isFromSource()) return null;
@@ -456,7 +458,7 @@ public class SourceVisitor extends ASTVisitor {
         }
     }
 
-    private void emit(ASTNode node, List<String> lines) {
+    void emit(ASTNode node, List<String> lines) {
         if (!preambleEmitted.contains(node)) {
             emitLines(lines);
         }
@@ -2119,7 +2121,7 @@ public class SourceVisitor extends ASTVisitor {
     }
 
     //q.new Inner() passes q as the enclosing instance; a bare new Inner() uses this
-    private void writeEnclosingInstance(ClassInstanceCreation node) {
+    void writeEnclosingInstance(ClassInstanceCreation node) {
         if (node.getExpression() != null) {
             node.getExpression().accept(this);
         }
@@ -2438,139 +2440,7 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(ClassInstanceCreation node) {
-        boolean direct = emitThrowTemporary;
-        emitThrowTemporary = false;//nested new expressions are unaffected
-        ITypeBinding binding = node.getType().resolveBinding();
-        ITypeBinding[] ctorParams = ctorParamTypes(node);
-        if (binding == null) {
-            Logger.logBinding(this.binding, node.toString());
-            write(direct ? "%s(" : "new %s(", node.getType());
-            args(node.arguments(), ctorParams);
-            write(")");
-            return false;
-        }
-        addLibInclude(binding);
-        if (binding.isFromSource() && binding.getBinaryName() != null) {
-            String header = binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h";
-            if (!selfHeaders.contains(header)) includes.add(header);
-        }
-        if (!binding.isFromSource() && Config.writeLibHeader && node.resolveConstructorBinding() != null) {
-            StubGenerator.instance.addMethod(node.resolveConstructorBinding());
-        }
-        List<String> mapped = mapped(node);
-        if (mapped != null) {
-            if (direct) {
-                //mapper targets may start with new; a throw needs a temporary
-                mapped = new ArrayList<>(mapped);
-                int last = mapped.size() - 1;
-                String line = mapped.get(last);
-                if (line.startsWith("new ")) {
-                    mapped.set(last, line.substring(4));
-                }
-            }
-            emit(node, mapped);
-            return false;
-        }
-        boolean inner = node.getAnonymousClassDeclaration() != null || !Modifier.isStatic(binding.getModifiers()) && binding.isNested();
-        if (node.getAnonymousClassDeclaration() == null) {
-            LocalClass lc = binding.getBinaryName() == null ? null : localClasses.get(binding.getBinaryName());
-            if (lc != null) {
-                //local class: pass captured values (and enclosing instance) to the generated struct
-                includes.remove(binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h");
-                write(direct ? "%s(" : "new %s(", lc.name);
-                for (int i = 0; i < lc.captures.size(); i++) {
-                    if (i > 0) write(", ");
-                    write(lc.captures.get(i).getName());
-                }
-                if (lc.needsParent) {
-                    if (!lc.captures.isEmpty()) write(", ");
-                    writeEnclosingInstance(node);
-                }
-                if ((!lc.captures.isEmpty() || lc.needsParent) && !node.arguments().isEmpty()) write(", ");
-                args(node.arguments(), ctorParams);
-                write(")");
-                return false;
-            }
-            write(direct ? "%s(" : "new %s(", node.getType().resolveBinding());
-            args(node.arguments(), ctorParams);
-            if (inner) {
-                if (!node.arguments().isEmpty()) write(", ");
-                writeEnclosingInstance(node);
-            }
-            write(")");
-        }
-        else {
-            //anonymous bodies are dropped: emit a named subclass of the base type
-            String name = "Anon" + anonyCnt++;
-            if (binding.isFromSource() && binding.getBinaryName() != null) {
-                includes.add(binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h");
-            }
-            else {
-                addLibInclude(binding);
-            }
-            String ns = cu.getPackage() == null ? "" : cu.getPackage().getName().toString().replace(".", "::");
-            String baseType = code.str(binding);
-            includes.add("<utility>");
-            //collect effectively-final locals captured by the anonymous body
-            List<IVariableBinding> captures = collectCaptures(node.getAnonymousClassDeclaration());
-            anonCaptures.clear();
-            for (int i = 0; i < captures.size(); i++) {
-                anonCaptures.put(captures.get(i), "_cap" + i);
-            }
-            //render the anonymous class body's methods into the generated subclass
-            String body = renderAnonyBody(node.getAnonymousClassDeclaration(), binding);
-            anonCaptures.clear();
-
-            //anon bodies may reference fields of the enclosing class via _parent_ref
-            boolean needsParent = body.contains(Config.parentName + "->");
-            String enclosing = this.binding == null ? null : cnameOf(this.binding);
-            anonyDecls.append("namespace ").append(ns).append(" {\n");
-            if (needsParent && enclosing != null) {
-                anonyDecls.append("class ").append(enclosing).append(";\n");
-            }
-            anonyDecls.append("struct ").append(name).append(" : public ").append(baseType).append(" {\n");
-            for (int i = 0; i < captures.size(); i++) {
-                IVariableBinding cap = captures.get(i);
-                anonyDecls.append("    ").append(code.ptr(cap.getType())).append(" _cap").append(i).append(";\n");
-            }
-            if (needsParent && enclosing != null) {
-                anonyDecls.append("    ").append(enclosing).append("* ").append(Config.parentName).append(";\n");
-            }
-            anonyDecls.append("    template <typename... Args> ").append(name).append("(");
-            for (int i = 0; i < captures.size(); i++) {
-                if (i > 0) anonyDecls.append(", ");
-                anonyDecls.append(code.ptr(captures.get(i).getType())).append(" _cap").append(i);
-            }
-            if (needsParent && enclosing != null) {
-                if (!captures.isEmpty()) anonyDecls.append(", ");
-                anonyDecls.append(enclosing).append("* ").append(Config.parentName);
-            }
-            if (!captures.isEmpty() || needsParent) anonyDecls.append(", ");
-            anonyDecls.append("Args&&... args) : ").append(baseType)
-                    .append("(std::forward<Args>(args)...)");
-            for (int i = 0; i < captures.size(); i++) {
-                anonyDecls.append(", _cap").append(i).append("(_cap").append(i).append(")");
-            }
-            if (needsParent && enclosing != null) {
-                anonyDecls.append(", ").append(Config.parentName).append("(").append(Config.parentName).append(")");
-            }
-            anonyDecls.append(" {}\n").append(body).append("};\n");
-            anonyDecls.append("}\n\n");
-            Logger.warn(this.binding, "anonymous class body generated as " + name);
-            write(direct ? "%s(" : "new %s(", name);
-            //pass captured values first, followed by base constructor arguments
-            for (int i = 0; i < captures.size(); i++) {
-                if (i > 0) write(", ");
-                write(captures.get(i).getName());
-            }
-            if (needsParent && enclosing != null) {
-                if (!captures.isEmpty()) write(", ");
-                write("this");
-            }
-            if ((!captures.isEmpty() || needsParent) && !node.arguments().isEmpty()) write(", ");
-            args(node.arguments(), ctorParams);
-            write(")");
-        }
+        creations.emit(node);
         return false;
     }
 
@@ -2785,7 +2655,7 @@ public class SourceVisitor extends ASTVisitor {
 
     //autoboxing needs the constructor's declared parameter types; JDT returns
     //null when the binding is unresolved, so callers fall back to no coercion
-    private ITypeBinding[] ctorParamTypes(ClassInstanceCreation node) {
+    ITypeBinding[] ctorParamTypes(ClassInstanceCreation node) {
         IMethodBinding ctor = node.resolveConstructorBinding();
         return ctor == null ? null : ctor.getParameterTypes();
     }
