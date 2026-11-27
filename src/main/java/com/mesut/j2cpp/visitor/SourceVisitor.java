@@ -1713,10 +1713,19 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
+    //a pattern in a while/do condition is hoisted before the loop, so the test
+    //runs once instead of on every iteration like Java; say so in the C++ and log
+    //(noteLine logs at error level because the semantics genuinely differ)
+    private void noteLoopPatternOnce(Statement node) {
+        code.noteLine("pattern in this loop condition is tested once before the loop, not per iteration: "
+                + node);
+    }
+
     @Override
     public boolean visit(WhileStatement node) {
         LoopControl lc = takeLoopControl(node);
         int hoisted = patterns.hoist(node.getExpression());
+        if (hoisted > 0) noteLoopPatternOnce(node);
         code.line("while(");
         node.getExpression().accept(this);
         write(")");
@@ -1729,6 +1738,7 @@ public class SourceVisitor extends ASTVisitor {
     public boolean visit(DoStatement node) {
         LoopControl lc = takeLoopControl(node);
         int hoisted = patterns.hoist(node.getExpression());
+        if (hoisted > 0) noteLoopPatternOnce(node);
         code.line("do");
         emitLoopBody(node.getBody(), lc);
         code.line("while(");
