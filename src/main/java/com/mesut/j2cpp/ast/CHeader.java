@@ -8,7 +8,6 @@ import com.mesut.j2cpp.util.ForwardDeclarator;
 import com.mesut.j2cpp.util.PrintHelper;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 

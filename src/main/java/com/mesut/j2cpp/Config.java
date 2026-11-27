@@ -29,7 +29,6 @@ public class Config {
     public static boolean fields_in_constructors = true;
     //init static fields by Construct On First Use Idiom
     public static boolean static_field_cofui = true;
-    public static String static_init_name = "si";
 
     //put base class name in front of method,e.g Base::member()
     public static boolean qualifyBaseMethod = false;

@@ -1,7 +1,6 @@
 package com.mesut.j2cpp.util;
 
 import com.mesut.j2cpp.ast.Namespace;
-import com.mesut.j2cpp.ast.Node;
 
 import java.util.List;
 

@@ -256,7 +256,7 @@ public class StubGenerator {
             try {
                 Util.writeHeader(header, dir);
             } catch (IOException e) {
-                e.printStackTrace();
+                Logger.log("could not write stub " + headerPath + ": " + e.getMessage());
             }
             forwardHeader.forwardDeclarator.add(cc);
         }
@@ -264,7 +264,7 @@ public class StubGenerator {
             Util.writeHeader(forwardHeader, dir);
             System.out.println("wrote " + forwardHeader.getInclude());
         } catch (IOException e) {
-            e.printStackTrace();
+            Logger.log("could not write " + forwardHeader.getInclude() + ": " + e.getMessage());
         }
     }
 }

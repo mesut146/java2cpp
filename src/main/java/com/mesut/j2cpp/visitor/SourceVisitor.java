@@ -5,11 +5,11 @@ import com.mesut.j2cpp.IncludeStmt;
 import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.StubGenerator;
 import com.mesut.j2cpp.Logger;
+import com.mesut.j2cpp.Util;
 import com.mesut.j2cpp.ast.CName;
 import com.mesut.j2cpp.ast.CType;
 import com.mesut.j2cpp.cppast.CExpression;
 import com.mesut.j2cpp.cppast.expr.CFieldAccess;
-import com.mesut.j2cpp.cppast.expr.CMethodInvocation;
 import com.mesut.j2cpp.map.Mapper;
 import com.mesut.j2cpp.util.TypeHelper;
 import org.eclipse.jdt.core.dom.*;
@@ -570,9 +570,9 @@ public class SourceVisitor extends ASTVisitor {
             }
             out.append(anonyDecls);
             out.append(code.toString());
-            Files.write(file, out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Util.writeText(file, out.toString());
         } catch (IOException e) {
-            e.printStackTrace();
+            Logger.log("could not write " + file + ": " + e.getMessage());
         }
     }
 

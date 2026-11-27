@@ -16,11 +16,24 @@ public class Code {
     String indent = "";
     List<String> usings = new ArrayList<>();
 
+    //indent strings are cached per level: up()/down() run for every emitted block
+    private final String[] indentCache = new String[64];
+
     void init() {
-        indent = "";
-        for (int i = 0; i < level; i++) {
-            indent = indent + "    ";
+        if (level <= 0) {
+            indent = "";
+            return;
         }
+        if (level >= indentCache.length) {
+            indent = "    ".repeat(level);
+            return;
+        }
+        String cached = indentCache[level];
+        if (cached == null) {
+            cached = "    ".repeat(level);
+            indentCache[level] = cached;
+        }
+        indent = cached;
     }
 
     public void up() {

@@ -3,12 +3,9 @@ package com.mesut.j2cpp.visitor;
 import com.mesut.j2cpp.Config;
 import com.mesut.j2cpp.IncludeStmt;
 import com.mesut.j2cpp.JreRuntime;
+import com.mesut.j2cpp.Logger;
+import com.mesut.j2cpp.Util;
 import com.mesut.j2cpp.ast.*;
-import com.mesut.j2cpp.cppast.expr.CInfixExpression;
-import com.mesut.j2cpp.cppast.expr.CMethodInvocation;
-import com.mesut.j2cpp.cppast.stmt.CBlockStatement;
-import com.mesut.j2cpp.cppast.stmt.CExpressionStatement;
-import com.mesut.j2cpp.cppast.stmt.CReturnStatement;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.map.Mapper;
 import com.mesut.j2cpp.util.TypeHelper;
@@ -93,6 +90,18 @@ public class HeaderWriter {
                 .replace(".", "/") +
                 ".h";
         return Paths.get(dir.toString(), name);
+    }
+
+    //single writer for the generated header/source bodies; an I/O failure is
+    //logged as an error (hasErrors) instead of being swallowed by printStackTrace
+    private void writeGenerated(Path file) {
+        try {
+            Util.writeText(file, code.toString());
+        }
+        catch (IOException e) {
+            Logger.log("could not write " + file + ": " + e.getMessage());
+        }
+        code = null;
     }
 
     public void visit(AbstractTypeDeclaration decl) {
@@ -431,15 +440,7 @@ public class HeaderWriter {
 
         nsEnd();
 
-        Path file = headerPath(binding);
-        System.out.println("writing " + file);
-        try {
-            Files.createDirectories(file.getParent());
-            Files.write(file, code.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        code = null;
+        writeGenerated(headerPath(binding));
     }
 
     //records are simple value types: emit fields for the components, a
@@ -587,15 +588,7 @@ public class HeaderWriter {
         }
         code.line("};");
         nsEnd();
-        Path file = headerPath(binding);
-        System.out.println("writing " + file);
-        try {
-            Files.createDirectories(file.getParent());
-            Files.write(file, code.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        code = null;
+        writeGenerated(headerPath(binding));
     }
 
     //emit the three methods Java auto-generates for a record
@@ -791,15 +784,7 @@ public class HeaderWriter {
         code.down();
         code.line("};");
         nsEnd();
-        Path file = headerPath(binding);
-        System.out.println("writing " + file);
-        try {
-            Files.createDirectories(file.getParent());
-            Files.write(file, code.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        code = null;
+        writeGenerated(headerPath(binding));
     }
 
     public void visit(FieldDeclaration node, ITypeBinding clazz) {

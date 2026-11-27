@@ -33,9 +33,13 @@ public class Util {
     }
 
     public static void writeHeader(CHeader header, Path dir) throws IOException {
-        Path path = Paths.get(dir.toString(), header.path);
-        Files.createDirectories(path.getParent());
-        Files.write(path, header.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        writeText(Paths.get(dir.toString(), header.path), header.toString());
+    }
+
+    //single file writer for generated sources/headers
+    public static void writeText(Path file, String content) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.write(file, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     public static String read(InputStream is) throws IOException {
