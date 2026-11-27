@@ -1713,19 +1713,36 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
-    //a pattern in a while/do condition is hoisted before the loop, so the test
-    //runs once instead of on every iteration like Java; say so in the C++ and log
-    //(noteLine logs at error level because the semantics genuinely differ)
-    private void noteLoopPatternOnce(Statement node) {
-        code.noteLine("pattern in this loop condition is tested once before the loop, not per iteration: "
-                + node);
-    }
-
     @Override
     public boolean visit(WhileStatement node) {
         LoopControl lc = takeLoopControl(node);
+        if (patterns.hasPatterns(node.getExpression())) {
+            //Java re-tests the condition (and re-binds the pattern variable) on
+            //every iteration, so hoist the declarations INSIDE a while(true)
+            //and break when the test fails; the continue label goes to the top
+            //so a continue re-tests the condition as well
+            boolean synth = lc == null;
+            if (synth) {
+                lc = new LoopControl(node, "loop_end_" + (labelCnt++), "loop_cont_" + (labelCnt++));
+                loopControls.put(node, lc);
+            }
+            code.line("while (true) {");
+            code.up();
+            code.line("%s: ;", lc.continueLabel);
+            patterns.hoistDecls(node.getExpression());
+            code.write("if (!(");
+            node.getExpression().accept(this);
+            code.line(")) break;");
+            node.getBody().accept(this);
+            code.down();
+            code.line("}");
+            if (synth) {
+                code.line("%s: ;", lc.breakLabel);
+                loopControls.remove(node);
+            }
+            return false;
+        }
         int hoisted = patterns.hoist(node.getExpression());
-        if (hoisted > 0) noteLoopPatternOnce(node);
         code.line("while(");
         node.getExpression().accept(this);
         write(")");
@@ -1737,8 +1754,32 @@ public class SourceVisitor extends ASTVisitor {
     @Override
     public boolean visit(DoStatement node) {
         LoopControl lc = takeLoopControl(node);
+        if (patterns.hasPatterns(node.getExpression())) {
+            //do-while tests the condition after the body; restructure to
+            //while(true) with the test (and re-made declarations) at the end,
+            //so a continue jumps to the test, matching Java semantics
+            boolean synth = lc == null;
+            if (synth) {
+                lc = new LoopControl(node, "loop_end_" + (labelCnt++), "loop_cont_" + (labelCnt++));
+                loopControls.put(node, lc);
+            }
+            code.line("while (true) {");
+            code.up();
+            node.getBody().accept(this);
+            code.line("%s: ;", lc.continueLabel);
+            patterns.hoistDecls(node.getExpression());
+            code.write("if (!(");
+            node.getExpression().accept(this);
+            code.line(")) break;");
+            code.down();
+            code.line("}");
+            if (synth) {
+                code.line("%s: ;", lc.breakLabel);
+                loopControls.remove(node);
+            }
+            return false;
+        }
         int hoisted = patterns.hoist(node.getExpression());
-        if (hoisted > 0) noteLoopPatternOnce(node);
         code.line("do");
         emitLoopBody(node.getBody(), lc);
         code.line("while(");

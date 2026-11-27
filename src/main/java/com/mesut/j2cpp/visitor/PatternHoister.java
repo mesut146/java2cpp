@@ -31,10 +31,32 @@ final class PatternHoister {
         this.sv = sv;
     }
 
-    //returns the hoisted pattern count
+    //returns the hoisted pattern count; the declarations are wrapped in a
+    //block because Java scopes pattern variables to the enclosing statement
     int hoist(Expression condition) {
-        if (condition == null) return 0;
+        List<PatternInstanceofExpression> pats = collect(condition);
+        if (pats.isEmpty()) return 0;
+        sv.code.line("{");
+        for (PatternInstanceofExpression n : pats) hoistPattern(n);
+        return pats.size();
+    }
+
+    //loop conditions: emit the declarations without the wrapping block so the
+    //caller can place them inside the loop and re-test the condition per
+    //iteration, like Java does
+    int hoistDecls(Expression condition) {
+        List<PatternInstanceofExpression> pats = collect(condition);
+        for (PatternInstanceofExpression n : pats) hoistPattern(n);
+        return pats.size();
+    }
+
+    boolean hasPatterns(Expression condition) {
+        return !collect(condition).isEmpty();
+    }
+
+    private List<PatternInstanceofExpression> collect(Expression condition) {
         List<PatternInstanceofExpression> pats = new ArrayList<>();
+        if (condition == null) return pats;
         condition.accept(new ASTVisitor() {
             @Override
             public boolean preVisit2(ASTNode n) {
@@ -48,10 +70,7 @@ final class PatternHoister {
                 return false;
             }
         });
-        if (pats.isEmpty()) return 0;
-        sv.code.line("{");
-        for (PatternInstanceofExpression n : pats) hoistPattern(n);
-        return pats.size();
+        return pats;
     }
 
     private void hoistPattern(PatternInstanceofExpression n) {
