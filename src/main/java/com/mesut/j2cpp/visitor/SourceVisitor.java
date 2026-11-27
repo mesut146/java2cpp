@@ -1417,7 +1417,7 @@ public class SourceVisitor extends ASTVisitor {
                 e.accept(this);
             }
             else {
-                Logger.log(this.binding, "throw of a non-reference expression is not supported: " + node);
+                unsupported("throw of a non-reference expression", node);
                 e.accept(this);
             }
         write(";");
@@ -1590,7 +1590,7 @@ public class SourceVisitor extends ASTVisitor {
                 && !"java.lang.Object".equals(type.getQualifiedName())) {
             //mapped types (String -> std::string) are unrelated to
             //java::lang::Object, so dynamic_cast cannot test them
-            Logger.log(this.binding, "instanceof on a mapped type is not supported: " + n);
+            unsupported("instanceof on a mapped type", n);
             code.line("%s %s = nullptr;", code.ptr(type), name);
             return;
         }
@@ -2177,6 +2177,12 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
+    //a construct that cannot be lowered faithfully: logged as an error (sets
+    //hasErrors, so the run is reported as having errors) with the node for context
+    private void unsupported(String what, ASTNode node) {
+        Logger.log(this.binding, what + " is not supported: " + node);
+    }
+
     @Override
     public boolean visit(SynchronizedStatement node) {
         ITypeBinding exprType = node.getExpression().resolveTypeBinding();
@@ -2501,7 +2507,7 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(SuperMethodReference node) {
-        Logger.log(this.binding, "super method reference is not supported: " + node);
+        unsupported("super method reference", node);
         write("nullptr");
         return false;
     }
@@ -2597,7 +2603,7 @@ public class SourceVisitor extends ASTVisitor {
         boolean bound = bindText != null;
         int offset = targetStatic || bound ? 0 : 1;
         if (samParams.length != targetParams.length + offset) {
-            Logger.log(this.binding, "method reference arity is not supported: " + node);
+            unsupported("method reference arity", node);
             write("nullptr");
             return;
         }
@@ -2924,7 +2930,7 @@ public class SourceVisitor extends ASTVisitor {
                 if (booleanResult) write(", true)");
                 return false;
             }
-            Logger.log(this.binding, "super call on mapped type is not supported: " + node);
+            unsupported("super call on mapped type", node);
             return false;
         }
         CType superType = superBinding == null ? TypeHelper.getObjectType()
@@ -2932,7 +2938,7 @@ public class SourceVisitor extends ASTVisitor {
         if (qualifier != null) {
             CExpression ref = qualifiedRef(qualifier);
             if (ref == null) {
-                Logger.log(this.binding, "qualified super method invocation is not supported: " + node);
+                unsupported("qualified super method invocation", node);
             }
             else {
                 code.write("%s->", ref);
@@ -3143,7 +3149,7 @@ public class SourceVisitor extends ASTVisitor {
                 code.write(r.toString());
             }
             else {
-                Logger.log(this.binding, "qualified this is not supported: " + node);
+                unsupported("qualified this", node);
                 code.write("this");
             }
         }
@@ -3169,7 +3175,7 @@ public class SourceVisitor extends ASTVisitor {
         if (qualifier != null) {
             CExpression ref = qualifiedRef(qualifier);
             if (ref == null) {
-                Logger.log(this.binding, "qualified super field access is not supported: " + node);
+                unsupported("qualified super field access", node);
             }
             else {
                 code.write("%s->", ref);
@@ -3350,7 +3356,7 @@ public class SourceVisitor extends ASTVisitor {
         ITypeBinding target = node.getRightOperand().resolveBinding();
         if (Config.useMappers && target != null && Mapper.instance.mapType(target).mapped
                 && !"java.lang.Object".equals(target.getQualifiedName())) {
-            Logger.log(this.binding, "instanceof on a mapped type is not supported: " + node);
+            unsupported("instanceof on a mapped type", node);
             write("false");
             return false;
         }
@@ -3383,7 +3389,7 @@ public class SourceVisitor extends ASTVisitor {
             return false;
         }
         if (!(node.getPattern() instanceof TypePattern)) {
-            Logger.log(this.binding, "record patterns are not supported: " + node);
+            unsupported("record patterns", node);
             write("false");
             return false;
         }
