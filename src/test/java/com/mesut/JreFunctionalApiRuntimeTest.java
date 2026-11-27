@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -62,26 +59,14 @@ public class JreFunctionalApiRuntimeTest {
     @Test
     public void optionalJoinerRegexAndStreamsMatchJvm() throws Exception {
         String program = PROGRAM.replace(" words.addInc(\"one\");", " words.add(\"one\");");
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrefunc-javasrc");
-        Files.createDirectories(javaSrc.resolve("s"));
-        Path file = javaSrc.resolve("s/S.java");
-        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(program, "S", """
                 package s;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(S.test());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("s/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrefunc-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("s/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "s.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "s");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(program, "s", "S", "jrefunc");
@@ -165,26 +150,14 @@ public class JreFunctionalApiRuntimeTest {
 
     @Test
     public void collectionUtilitiesAndStringHelpersMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jreutil-javasrc");
-        Files.createDirectories(javaSrc.resolve("u"));
-        Path file = javaSrc.resolve("u/U.java");
-        Files.write(file, UTILITIES.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(UTILITIES, "U", """
                 package u;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(U.test());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("u/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jreutil-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("u/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "u.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "u");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(UTILITIES, "u", "U", "jreutil");
@@ -270,26 +243,14 @@ public class JreFunctionalApiRuntimeTest {
 
     @Test
     public void methodReferencesAndStreamsMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jremref-javasrc");
-        Files.createDirectories(javaSrc.resolve("v"));
-        Path file = javaSrc.resolve("v/V.java");
-        Files.write(file, METHOD_REFERENCES.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(METHOD_REFERENCES, "V", """
                 package v;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(V.test());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("v/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jremref-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("v/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "v.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "v");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(METHOD_REFERENCES, "v", "V", "jremref");
@@ -361,11 +322,7 @@ public class JreFunctionalApiRuntimeTest {
     @Test
     public void jdkHelpersAndMultiCatchMatchJvm() throws Exception {
         String program = JDK_HELPERS;
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrejdk-javasrc");
-        Files.createDirectories(javaSrc.resolve("h"));
-        Path file = javaSrc.resolve("h/H.java");
-        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(program, "H", """
                 package h;
                 public class Runner {
                     public static void main(String[] a) {
@@ -373,15 +330,7 @@ public class JreFunctionalApiRuntimeTest {
                                 + " " + H.caught(1) + " " + H.caught(2));
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("h/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrejdk-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("h/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "h.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "h");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(program, "h", "H", "jrejdk");

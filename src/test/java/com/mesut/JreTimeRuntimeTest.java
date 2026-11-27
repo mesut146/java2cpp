@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -187,18 +184,7 @@ public class JreTimeRuntimeTest {
 
     @Test
     public void timeClassesMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jretime-javasrc");
-        Files.createDirectories(javaSrc.resolve("c"));
-        Path file = javaSrc.resolve("c/C.java");
-        Files.write(file, PROGRAM.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("c/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jretime-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("c/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "c.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(PROGRAM, "C", RUNNER, "c");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(PROGRAM, "c", "C", "jretime");

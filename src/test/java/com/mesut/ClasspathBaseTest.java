@@ -2,12 +2,8 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.Assert.assertEquals;
 
 /** Source subclasses of a compiled classpath base must link against the stub. */
 public class ClasspathBaseTest {
@@ -38,13 +34,7 @@ public class ClasspathBaseTest {
 
     @Test
     public void classpathBaseStubIsIncludedAndLinks() throws Exception {
-        Path libSrc = Files.createTempDirectory("j2cpp-cp-libsrc");
-        Files.createDirectories(libSrc.resolve("base"));
-        Path baseFile = libSrc.resolve("base/Base.java");
-        Files.write(baseFile, BASE.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-cp-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), baseFile.toString()));
+        Path classes = CppTestSupport.javac(CppTestSupport.writeSource("base", "Base", BASE));
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertWithClasspath(JAVA, "ov", "Ov", "cp-base", classes);

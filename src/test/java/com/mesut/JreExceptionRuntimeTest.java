@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -58,18 +55,7 @@ public class JreExceptionRuntimeTest {
 
     @Test
     public void exceptionsMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jreex-javasrc");
-        Files.createDirectories(javaSrc.resolve("e"));
-        Path file = javaSrc.resolve("e/E.java");
-        Files.write(file, PROGRAM.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("e/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jreex-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("e/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "e.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(PROGRAM, "E", RUNNER, "e");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(PROGRAM, "e", "E", "jreex");

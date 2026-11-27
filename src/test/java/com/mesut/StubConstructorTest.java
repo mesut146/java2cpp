@@ -2,8 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -48,15 +46,7 @@ public class StubConstructorTest {
 
     @Test
     public void stubConstructorForwardsToBase() throws Exception {
-        Path libSrc = Files.createTempDirectory("j2cpp-stubctor-libsrc");
-        Files.createDirectories(libSrc.resolve("lib"));
-        Path base = libSrc.resolve("lib/Base.java");
-        Path child = libSrc.resolve("lib/Child.java");
-        Files.write(base, BASE.getBytes(StandardCharsets.UTF_8));
-        Files.write(child, CHILD.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-stubctor-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), base.toString(), child.toString()));
+        Path classes = CppTestSupport.javac(CppTestSupport.writeSource("lib", "Base", BASE), CppTestSupport.writeSource("lib", "Child", CHILD));
         Path jar = Files.createTempDirectory("j2cpp-stubctor-jar").resolve("lib.jar");
         assertEquals("jar failed", 0, new ProcessBuilder("jar", "cf", jar.toString(),
                 "-C", classes.toString(), ".").redirectErrorStream(true).start().waitFor());

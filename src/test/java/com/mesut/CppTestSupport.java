@@ -4,6 +4,7 @@ import com.mesut.j2cpp.Cmd;
 import com.mesut.j2cpp.Config;
 import org.junit.Assume;
 
+import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -303,5 +304,53 @@ final class CppTestSupport {
     public static void assertContains(String text, String fragment) {
         org.junit.Assert.assertTrue("missing \"" + fragment + "\" in:\n" + text,
                 text.contains(fragment));
+    }
+
+    /** Write content to a fresh temp dir as pkg/cls.java and return the file path. */
+    public static Path writeSource(String pkg, String cls, String content) throws IOException {
+        Path dir = Files.createTempDirectory("j2cpp-javasrc");
+        Files.createDirectories(dir.resolve(pkg));
+        Path file = dir.resolve(pkg + "/" + cls + ".java");
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+        return file;
+    }
+
+    /** Compile sources with the system javac into a fresh classes dir; returns the dir. */
+    public static Path javac(Path... sources) {
+        Path classes;
+        try {
+            classes = Files.createTempDirectory("j2cpp-javac-classes");
+        }
+        catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        List<String> args = new ArrayList<>(List.of("-encoding", "UTF-8", "-d", classes.toString()));
+        for (Path source : sources) args.add(source.toString());
+        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
+                .run(null, null, null, args.toArray(new String[0])));
+        return classes;
+    }
+
+    /** Run a JVM main class with stdout+stderr merged; returns the trimmed output. */
+    public static String runJava(Path classes, String mainClass) throws Exception {
+        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), mainClass)
+                .redirectErrorStream(true).start();
+        return new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+    }
+
+    /**
+     * JVM ground truth for a convert-and-compare test: writes the program as
+     * pkg/cls.java and the runner as pkg/Runner.java, compiles both with javac
+     * and runs pkg.Runner; returns the trimmed output.
+     */
+    public static String jvmRun(String program, String cls, String runner, String pkg)
+            throws Exception {
+        Path javaSrc = Files.createTempDirectory("j2cpp-jvm-javasrc");
+        Files.createDirectories(javaSrc.resolve(pkg));
+        Path file = javaSrc.resolve(pkg + "/" + cls + ".java");
+        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
+        Path runnerFile = javaSrc.resolve(pkg + "/Runner.java");
+        Files.write(runnerFile, runner.getBytes(StandardCharsets.UTF_8));
+        return runJava(javac(file, runnerFile), pkg + ".Runner");
     }
 }

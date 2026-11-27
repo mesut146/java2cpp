@@ -2,8 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -221,18 +219,7 @@ public class JreCollectionsRuntimeTest {
 
     @Test
     public void collectionsAndArraysMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrecoll-javasrc");
-        Files.createDirectories(javaSrc.resolve("c"));
-        Path file = javaSrc.resolve("c/C.java");
-        Files.write(file, PROGRAM.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("c/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrecoll-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("c/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "c.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(PROGRAM, "C", RUNNER, "c");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(PROGRAM, "c", "C", "jrecoll");
@@ -321,26 +308,14 @@ public class JreCollectionsRuntimeTest {
 
     @Test
     public void genericClassesAndFunctionalInterfacesMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jregeneric-javasrc");
-        Files.createDirectories(javaSrc.resolve("g"));
-        Path file = javaSrc.resolve("g/Generic.java");
-        Files.write(file, GENERIC.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(GENERIC, "Generic", """
                 package g;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(Generic.run());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("g/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jregeneric-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("g/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "g.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "g");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(GENERIC, "g", "Generic", "jregeneric");
@@ -400,26 +375,14 @@ public class JreCollectionsRuntimeTest {
     @Test
     public void enumConstantBodiesAndDefaultMethodsMatchJvm() throws Exception {
         String program = ENUM_BODIES;
-        Path javaSrc = Files.createTempDirectory("j2cpp-jreenum-javasrc");
-        Files.createDirectories(javaSrc.resolve("e"));
-        Path file = javaSrc.resolve("e/E.java");
-        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(program, "E", """
                 package e;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(E.test());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("e/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jreenum-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("e/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "e.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "e");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(program, "e", "E", "jreenum");
@@ -479,26 +442,14 @@ public class JreCollectionsRuntimeTest {
 
     @Test
     public void collectionFactoriesAndBoxedConstantsMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrefact-javasrc");
-        Files.createDirectories(javaSrc.resolve("p"));
-        Path file = javaSrc.resolve("p/P.java");
-        Files.write(file, FACTORIES.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(FACTORIES, "P", """
                 package p;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(P.test());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("p/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrefact-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("p/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "p.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "p");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(FACTORIES, "p", "P", "jrefact");
@@ -610,26 +561,14 @@ public class JreCollectionsRuntimeTest {
     @Test
     public void queuesDequesAndOrderedCollectionsMatchJvm() throws Exception {
         String program = QUEUES.replace("0beda", "0");
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrequeue-javasrc");
-        Files.createDirectories(javaSrc.resolve("q"));
-        Path file = javaSrc.resolve("q/Q.java");
-        Files.write(file, program.getBytes(StandardCharsets.UTF_8));
-        String runner = """
+        String expected = CppTestSupport.jvmRun(program, "Q", """
                 package q;
                 public class Runner {
                     public static void main(String[] a) {
                         System.out.println(Q.test());
                     }
                 }
-                """;
-        Files.write(javaSrc.resolve("q/Runner.java"), runner.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrequeue-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("q/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "q.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                """, "q");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(program, "q", "Q", "jrequeue");

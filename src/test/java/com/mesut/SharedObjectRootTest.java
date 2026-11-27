@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -66,19 +63,7 @@ public class SharedObjectRootTest {
         Path compiler = CppTestSupport.compiler();
 
         // ground truth from a real JVM
-        Path javaSrc = Files.createTempDirectory("j2cpp-sor-javasrc");
-        Files.createDirectories(javaSrc.resolve("r"));
-        Path javaFile = javaSrc.resolve("r/R.java");
-        Files.write(javaFile, JAVA.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("r/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-sor-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), javaFile.toString(),
-                        javaSrc.resolve("r/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "r.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(JAVA, "R", RUNNER, "r");
 
         Path out = CppTestSupport.convertNoMappers(JAVA, "r", "R", "sor");
 

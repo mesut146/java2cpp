@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
 
@@ -70,19 +67,7 @@ public class ObjectToStringTest {
         Path compiler = CppTestSupport.compiler();
 
         // ground truth from a real JVM
-        Path javaSrc = Files.createTempDirectory("j2cpp-ostr-javasrc");
-        Files.createDirectories(javaSrc.resolve("t"));
-        Path javaFile = javaSrc.resolve("t/T.java");
-        Files.write(javaFile, JAVA.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("t/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-ostr-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), javaFile.toString(),
-                        javaSrc.resolve("t/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "t.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(JAVA, "T", RUNNER, "t");
 
         Path out = CppTestSupport.convertNoMappers(JAVA, "t", "T", "ostr");
         CppTestSupport.compile(out, compiler, "src/t/T.cpp", MAIN, "ostr_test")

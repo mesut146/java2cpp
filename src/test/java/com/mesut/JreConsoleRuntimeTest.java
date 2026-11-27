@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -36,13 +33,7 @@ public class JreConsoleRuntimeTest {
 
     @Test
     public void consoleOutputMatchesJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrecon-javasrc");
-        Files.createDirectories(javaSrc.resolve("s"));
-        Path file = javaSrc.resolve("s/S.java");
-        Files.write(file, JAVA.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrecon-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString()));
+        Path classes = CppTestSupport.javac(CppTestSupport.writeSource("s", "S", JAVA));
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(JAVA, "s", "S", "jrecon");
@@ -56,9 +47,7 @@ public class JreConsoleRuntimeTest {
         actual.assertOk("JRE console test");
 
         //the JVM's stdout and stderr are merged for the comparison
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "s.S")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.runJava(classes, "s.S");
         assertEquals("C++ console output must match JVM:\n" + actual.output,
                 expected, actual.output.trim());
     }

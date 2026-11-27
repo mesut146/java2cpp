@@ -2,8 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -53,18 +51,7 @@ public class JreRuntimeTest {
     @Test
     public void noMappersProgramMatchesJava() throws Exception {
         // ground truth from the real JVM
-        Path javaSrc = Files.createTempDirectory("j2cpp-jre-javasrc");
-        Files.createDirectories(javaSrc.resolve("p"));
-        Path javaFile = javaSrc.resolve("p/P.java");
-        Files.write(javaFile, JAVA.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("p/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jre-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), javaFile.toString(),
-                        javaSrc.resolve("p/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "p.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(JAVA, "P", RUNNER, "p");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(JAVA, "p", "P", "jre");

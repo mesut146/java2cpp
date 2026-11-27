@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -58,19 +55,7 @@ public class JreStringRuntimeTest {
 
     @Test
     public void stringSemanticsMatchJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrestr-javasrc");
-        Files.createDirectories(javaSrc.resolve("t"));
-        Path file = javaSrc.resolve("t/T.java");
-        Files.write(file, PROGRAM.getBytes(StandardCharsets.UTF_8));
-        Path runner = javaSrc.resolve("t/Runner.java");
-        Files.write(runner, RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrestr-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-encoding", "UTF-8", "-d", classes.toString(),
-                        file.toString(), runner.toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "t.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(PROGRAM, "T", RUNNER, "t");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(PROGRAM, "t", "T", "jrestr");

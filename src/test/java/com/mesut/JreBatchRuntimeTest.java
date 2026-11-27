@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -73,18 +70,7 @@ public class JreBatchRuntimeTest {
 
     @Test
     public void jreBatchMatchesJvm() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrebatch-javasrc");
-        Files.createDirectories(javaSrc.resolve("b"));
-        Path file = javaSrc.resolve("b/Big.java");
-        Files.write(file, PROGRAM.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("b/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrebatch-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("b/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "b.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(PROGRAM, "Big", RUNNER, "b");
 
         Path compiler = CppTestSupport.compiler();
         Path out = CppTestSupport.convertNoMappers(PROGRAM, "b", "Big", "jrebatch");

@@ -2,8 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -42,13 +40,7 @@ public class RawGenericClasspathTest {
 
     @Test
     public void rawListFromClasspathIsTemplated() throws Exception {
-        Path libSrc = Files.createTempDirectory("j2cpp-raw-libsrc");
-        Files.createDirectories(libSrc.resolve("lib"));
-        Path libFile = libSrc.resolve("lib/Legacy.java");
-        Files.write(libFile, LIB.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-raw-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), libFile.toString()));
+        Path classes = CppTestSupport.javac(CppTestSupport.writeSource("lib", "Legacy", LIB));
         Path jar = Files.createTempDirectory("j2cpp-raw-jar").resolve("legacy.jar");
         assertEquals("jar failed", 0, new ProcessBuilder("jar", "cf", jar.toString(),
                 "-C", classes.toString(), ".").redirectErrorStream(true).start().waitFor());

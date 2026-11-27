@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -94,20 +91,7 @@ public class InterfaceBaseDedupTest {
         Path compiler = CppTestSupport.compiler();
 
         // ground truth from a real JVM
-        Path javaSrc = Files.createTempDirectory("j2cpp-" + prefix + "-javasrc");
-        Files.createDirectories(javaSrc.resolve(pkg));
-        Path javaFile = javaSrc.resolve(pkg + "/" + cls + ".java");
-        Files.write(javaFile, java.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve(pkg + "/Runner.java"),
-                String.format(RUNNER, pkg, cls).getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-" + prefix + "-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), javaFile.toString(),
-                        javaSrc.resolve(pkg + "/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), pkg + ".Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(java, cls, String.format(RUNNER, pkg, cls), pkg);
 
         Path out = CppTestSupport.convertNoMappers(java, pkg, cls, prefix);
 

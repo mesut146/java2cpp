@@ -2,9 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
@@ -76,18 +73,7 @@ public class SynchronizedBehaviorTest {
             """;
 
     private static String jvmOutput() throws Exception {
-        Path javaSrc = Files.createTempDirectory("j2cpp-sync-javasrc");
-        Files.createDirectories(javaSrc.resolve("s"));
-        Path file = javaSrc.resolve("s/S.java");
-        Files.write(file, PROGRAM.getBytes(StandardCharsets.UTF_8));
-        Files.write(javaSrc.resolve("s/Runner.java"), RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-sync-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(),
-                        javaSrc.resolve("s/Runner.java").toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "s.Runner")
-                .redirectErrorStream(true).start();
-        return new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        return CppTestSupport.jvmRun(PROGRAM, "S", RUNNER, "s");
     }
 
     @Test

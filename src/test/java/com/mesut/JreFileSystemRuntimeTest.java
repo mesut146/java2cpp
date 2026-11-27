@@ -2,8 +2,6 @@ package com.mesut;
 
 import org.junit.Test;
 
-import javax.tools.ToolProvider;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -73,18 +71,7 @@ public class JreFileSystemRuntimeTest {
     public void filesystemApiMatchesJvm() throws Exception {
         Path jvmBase = Files.createTempDirectory("j2cpp-jrefs-jvm");
         String jvmProgram = TEMPLATE.replace("__BASE__", jvmBase.toString());
-        Path javaSrc = Files.createTempDirectory("j2cpp-jrefs-javasrc");
-        Files.createDirectories(javaSrc.resolve("io"));
-        Path file = javaSrc.resolve("io/I.java");
-        Files.write(file, jvmProgram.getBytes(StandardCharsets.UTF_8));
-        Path runner = javaSrc.resolve("io/Runner.java");
-        Files.write(runner, RUNNER.getBytes(StandardCharsets.UTF_8));
-        Path classes = Files.createTempDirectory("j2cpp-jrefs-classes");
-        assertEquals("javac failed", 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", classes.toString(), file.toString(), runner.toString()));
-        Process jp = new ProcessBuilder("java", "-cp", classes.toString(), "io.Runner")
-                .redirectErrorStream(true).start();
-        String expected = new String(jp.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        String expected = CppTestSupport.jvmRun(jvmProgram, "I", RUNNER, "io");
 
         Path cppBase = Files.createTempDirectory("j2cpp-jrefs-cpp");
         String cppProgram = TEMPLATE.replace("__BASE__", cppBase.toString());
