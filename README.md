@@ -90,6 +90,29 @@ java -jar java2cpp.jar -src ./java -out ./cpp \
 
 The source path must be an existing directory; missing required arguments print usage and exit with status `2`. Conversion failures exit with status `1` (setup/exception errors also print a stack trace), so the tool is safe to use from build scripts.
 
+### Resolving JDK-internal types (stress runs against the JDK's own sources)
+
+JDT's standalone bootclasspath is the *running VM's* jimage: it exposes `java.base` fully and the exported packages of other modules, but non-exported packages (`com.sun.tools.javac.resources.*`, `jdk.internal.opt`, ...) are hidden **and shadow any classpath copy of the same package**. To convert sources that use them (e.g. `jdk.compiler` from `openjdk/jdk`, tag `jdk-21-ga`):
+
+```sh
+JH=/usr/lib/jvm/java-21-openjdk-amd64
+jimage extract --dir tmp/host-jimage $JH/lib/modules
+find tmp/host-jimage -name module-info.class -delete   # plain classpath entries
+# jars: javax/** of java.compiler (JDT also needs it at runtime), the generated
+# javac resource classes, and modules absent from the runtime image
+(cd tmp/host-jimage/jdk.compiler && jar cf tmp/javac-resources.jar com/sun/tools/javac/resources)
+# ... plus javax-compiler.jar, jdk.unsupported.jar, jdk.zipfs.jar, jdk.internal.opt.jar
+$JH/bin/jlink --add-modules java.base,java.xml,java.logging --output tmp/jre-base
+# run on the minimal runtime; do NOT jar java.compiler wholesale — its com.sun.source.*
+# packages live in the converted sources, and a binary copy makes JDT drop those units
+tmp/jre-base/bin/java -Xmx10g \
+    -cp target/java2cpp-1.0-jar-with-dependencies.jar:tmp/mod-jars/javax-compiler.jar \
+    com.mesut.j2cpp.Main -src tmp/jdk21/src/jdk.compiler/share/classes -out out \
+    -cp tmp/javac-resources.jar -cp tmp/mod-jars/jdk.unsupported.jar ...
+```
+
+With this setup the `jdk-21-ga` javac module (336 files) converts fully and unresolved-binding notes drop from 3,558 to ~200 (the rest are generic type-variable recovery artifacts, not missing classpath entries).
+
 ## Output layout
 
 ```
