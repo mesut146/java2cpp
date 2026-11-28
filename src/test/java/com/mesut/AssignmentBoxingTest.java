@@ -5,6 +5,7 @@ import org.junit.Test;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 /**
  * Java autoboxes on plain assignment to an Object-typed target (o = 42);
@@ -24,8 +25,12 @@ public class AssignmentBoxingTest {
                     o = 42;                       //plain assignment: must box
                     Object p = tag;
                     p = 7;                        //int boxes too
-                    return (o.equals(Integer.valueOf(42)) && p.equals(Integer.valueOf(7))
-                            && tag.equals("b")) ? 42 : -1;
+                    int a = (Integer) o;          //unboxing cast from Object: was unbox<int>(o)->intValue()
+                    int b = (Integer) p;
+                    int c = (Integer) o + 1;      //cast in arithmetic
+                    Integer w = (Integer) o;      //wrapper-typed cast, unboxed later
+                    int d = w;
+                    return (a == 42 && b == 7 && c == 43 && d == 42 && tag.equals("b")) ? 42 : -1;
                 }
             }
             """;
@@ -70,6 +75,10 @@ public class AssignmentBoxingTest {
         String cpp = CppTestSupport.generated(out, "src/b/B.cpp");
         CppTestSupport.assertContains(cpp, "new java::lang::Integer(42)");
         CppTestSupport.assertContains(cpp, "new java::lang::Integer(7)");
+        //the unboxing cast must cast to the real wrapper and unbox once (JRE mode
+        //boxes to java::lang::Integer, which ::j2cpp::unbox cannot see)
+        CppTestSupport.assertContains(cpp, "dynamic_cast<java::lang::Integer*>(o)->intValue()");
+        assertFalse("double unbox in:\n" + cpp, cpp.contains("->intValue()->intValue()"));
         CppTestSupport.assertContains(CppTestSupport.log(out), "primitive boxed to its Java wrapper");
         assertMatchesJvm(out, JRE_PROGRAM, "boxassjre_test");
     }

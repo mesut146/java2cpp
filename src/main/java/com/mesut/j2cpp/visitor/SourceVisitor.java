@@ -2619,6 +2619,18 @@ public class SourceVisitor extends ASTVisitor {
         }
     }
 
+    //true when visit(CastExpression) lowers this cast to an explicit unbox
+    //(its resolveUnboxing branch: ::j2cpp::unbox<..> in mapper mode, a wrapper
+    //dynamic_cast + ->xValue() in JRE mode), i.e. the emitted code is already
+    //the primitive
+    private static boolean castEmitsOwnUnbox(Expression e) {
+        if (!(e instanceof CastExpression)) return false;
+        CastExpression ce = (CastExpression) e;
+        if (!ce.resolveUnboxing()) return false;
+        ITypeBinding castType = ce.getType().resolveBinding();
+        return castType != null && unboxedName(castType.getName()) != null;
+    }
+
     //a wrapper reference used where a primitive is required (e.g. arithmetic)
     private void acceptOperand(Expression e) {
         //CastExpression already emits its own unboxing in visit(CastExpression)
@@ -2706,8 +2718,11 @@ public class SourceVisitor extends ASTVisitor {
             write(")");
         }
         else if (exprType != null && !exprType.isPrimitive() && target.isPrimitive()) {
+            //a CastExpression in an unboxing context already lowers to
+            //::j2cpp::unbox<..>(..) in visit(CastExpression), which yields the
+            //primitive itself; appending ->xValue() on top would not compile
             e.accept(this);
-            write("->%sValue()", target.getName());
+            if (!castEmitsOwnUnbox(e)) write("->%sValue()", target.getName());
         }
         else {
             e.accept(this);
@@ -3099,14 +3114,17 @@ public class SourceVisitor extends ASTVisitor {
             return false;
         }
         if (!Config.useMappers && node.resolveUnboxing() && from != null && !from.isPrimitive()) {
-            //a wrapper cast immediately unboxed, e.g. (Integer)object + 1
+            //a wrapper cast immediately unboxed, e.g. (Integer)object + 1 or
+            //int a = (Integer)o; in JRE mode the boxed value is the real wrapper
+            //(java::lang::Integer), not j2cpp::Box, so cast to it and call the
+            //unboxing method instead of ::j2cpp::unbox (which only sees Box<T>)
             String prim = unboxedName(type.getName());
             if (prim != null) {
-                includes.add("common.h");
-                code.note("cast to boxed primitive unboxed via ::j2cpp::unbox");
-                write("::j2cpp::unbox<%s>(", prim);
+                addLibInclude(type);
+                code.note("cast to boxed primitive unboxed via wrapper ->" + prim + "Value()");
+                write("dynamic_cast<%s>(", code.ptr(type));
                 operand.accept(this);
-                write(")");
+                write(")->%sValue()", prim);
                 return false;
             }
         }
