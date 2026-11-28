@@ -82,7 +82,10 @@ final class LambdaEmitter {
         sv.needsFallbackReturn = savedFallback;
         sv.anonCaptures.clear();
 
-        String ns = sv.cu.getPackage() == null ? "" : sv.cu.getPackage().getName().toString().replace(".", "::");
+        //cu is null in HeaderWriter's include-scanning visitors; the generated
+            //decls are discarded there, so just use the global namespace
+            String ns = sv.cu == null || sv.cu.getPackage() == null ? ""
+                    : sv.cu.getPackage().getName().toString().replace(".", "::");
         String ifaceType = sv.functionalInterfaceType(iface);
         String parentType = sv.code.str(sv.binding);
         StringBuilder decl = new StringBuilder();

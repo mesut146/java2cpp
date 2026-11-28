@@ -782,6 +782,12 @@ public class SourceVisitor extends ASTVisitor {
     public boolean visit(MethodDeclaration node) {
         if (node.getBody() == null) return false;
         IMethodBinding b = node.resolveBinding();
+        if (b == null) {
+            //matches the HeaderWriter skip: unresolvable signature, no faithful body
+            Logger.warn("method '" + node.getName().getIdentifier()
+                    + "' has an unresolved binding; body skipped");
+            return false;
+        }
         currentMethod = b;
         List<ITypeBinding> methodParams = TypeHelper.methodTypeParams(b, this.binding);
         TypeVisitor.Wildcards wildcards = new TypeVisitor.Wildcards();

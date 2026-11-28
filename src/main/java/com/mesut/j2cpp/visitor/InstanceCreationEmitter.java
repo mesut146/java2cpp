@@ -95,7 +95,10 @@ final class InstanceCreationEmitter {
             else {
                 sv.addLibInclude(binding);
             }
-            String ns = sv.cu.getPackage() == null ? "" : sv.cu.getPackage().getName().toString().replace(".", "::");
+            //cu is null in HeaderWriter's include-scanning visitors; the generated
+            //decls are discarded there, so just use the global namespace
+            String ns = sv.cu == null || sv.cu.getPackage() == null ? ""
+                    : sv.cu.getPackage().getName().toString().replace(".", "::");
             String baseType = sv.code.str(binding);
             sv.includes.add("<utility>");
             //collect effectively-final locals captured by the anonymous body
@@ -111,7 +114,7 @@ final class InstanceCreationEmitter {
             //anon bodies may reference fields of the enclosing class via _parent_ref
             boolean needsParent = body.contains(Config.parentName + "->");
             String enclosing = sv.binding == null ? null : sv.cnameOf(sv.binding);
-            sv.anonyDecls.append("namespace ").append(ns).append(" {\n");
+            if (!ns.isEmpty()) sv.anonyDecls.append("namespace ").append(ns).append(" {\n");
             if (needsParent && enclosing != null) {
                 sv.anonyDecls.append("class ").append(enclosing).append(";\n");
             }
@@ -142,7 +145,7 @@ final class InstanceCreationEmitter {
                 sv.anonyDecls.append(", ").append(Config.parentName).append("(").append(Config.parentName).append(")");
             }
             sv.anonyDecls.append(" {}\n").append(body).append("};\n");
-            sv.anonyDecls.append("}\n\n");
+            if (!ns.isEmpty()) sv.anonyDecls.append("}\n\n");
             Logger.warn(sv.binding, "anonymous class body generated as " + name);
             sv.write(direct ? "%s(" : "new %s(", name);
             //pass captured values first, followed by base constructor arguments

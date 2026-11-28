@@ -210,6 +210,18 @@ public class HeaderWriter {
     //base classes need a complete type; other source types used in fields and
     //signatures are always pointers, so a forward declaration is enough (and
     //including them back creates circular headers)
+    //bindings can be null when a signature mentions an unresolvable type
+    //(e.g. build-generated resource classes); the collectors below accept null
+    private static ITypeBinding fragType(VariableDeclarationFragment frag) {
+        IVariableBinding b = frag.resolveBinding();
+        return b == null ? null : b.getType();
+    }
+
+    private static ITypeBinding methodReturn(MethodDeclaration method) {
+        IMethodBinding b = method.resolveBinding();
+        return b == null ? null : b.getReturnType();
+    }
+
     private void addSignatureInclude(ITypeBinding binding, Set<String> headers) {
         if (binding == null || binding.isPrimitive() || binding.isTypeVariable()
                 || binding.isWildcardType()) return;
@@ -237,12 +249,12 @@ public class HeaderWriter {
         for (BodyDeclaration body : bodies) {
             if (body instanceof FieldDeclaration) {
                 for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) ((FieldDeclaration) body).fragments()) {
-                    addSignatureInclude(frag.resolveBinding().getType(), headers);
+                    addSignatureInclude(fragType(frag), headers);
                 }
             }
             else if (body instanceof MethodDeclaration) {
                 MethodDeclaration method = (MethodDeclaration) body;
-                addSignatureInclude(method.resolveBinding().getReturnType(), headers);
+                addSignatureInclude(methodReturn(method), headers);
                 for (Object param : method.parameters()) {
                     addSignatureInclude(((SingleVariableDeclaration) param).getType().resolveBinding(), headers);
                 }
@@ -273,12 +285,12 @@ public class HeaderWriter {
         for (BodyDeclaration body : bodies) {
             if (body instanceof FieldDeclaration) {
                 for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) ((FieldDeclaration) body).fragments()) {
-                    addSourceForward(frag.resolveBinding().getType(), names);
+                    addSourceForward(fragType(frag), names);
                 }
             }
             else if (body instanceof MethodDeclaration) {
                 MethodDeclaration method = (MethodDeclaration) body;
-                addSourceForward(method.resolveBinding().getReturnType(), names);
+                addSourceForward(methodReturn(method), names);
                 for (Object param : method.parameters()) {
                     addSourceForward(((SingleVariableDeclaration) param).getType().resolveBinding(), names);
                 }
@@ -317,12 +329,12 @@ public class HeaderWriter {
         for (BodyDeclaration body : (List<BodyDeclaration>) (List<?>) node.bodyDeclarations()) {
             if (body instanceof FieldDeclaration) {
                 for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) ((FieldDeclaration) body).fragments()) {
-                    collectMappedIncludes(frag.resolveBinding().getType(), mappedIncludes);
+                    collectMappedIncludes(fragType(frag), mappedIncludes);
                 }
             }
             else if (body instanceof MethodDeclaration) {
                 MethodDeclaration method = (MethodDeclaration) body;
-                collectMappedIncludes(method.resolveBinding().getReturnType(), mappedIncludes);
+                collectMappedIncludes(methodReturn(method), mappedIncludes);
                 for (Object param : method.parameters()) {
                     collectMappedIncludes(((SingleVariableDeclaration) param).getType().resolveBinding(), mappedIncludes);
                 }
@@ -834,7 +846,14 @@ public class HeaderWriter {
 
     public void visit(MethodDeclaration node) {
         IMethodBinding binding = node.resolveBinding();
-        if (binding != null && binding.getDeclaringClass() != null
+        if (binding == null) {
+            //signature mentions an unresolvable type (e.g. build-generated
+            //resource classes): no faithful declaration can be emitted
+            Logger.warn("method '" + node.getName().getIdentifier()
+                    + "' has an unresolved binding; declaration skipped");
+            return;
+        }
+        if (binding.getDeclaringClass() != null
                 && binding.getDeclaringClass().isInterface()
                 && !binding.isConstructor()
                 && !Modifier.isStatic(binding.getModifiers())
