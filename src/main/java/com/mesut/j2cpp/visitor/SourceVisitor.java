@@ -6,10 +6,12 @@ import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.StubGenerator;
 import com.mesut.j2cpp.Logger;
 import com.mesut.j2cpp.Util;
+import com.mesut.j2cpp.ast.CMethod;
 import com.mesut.j2cpp.ast.CName;
 import com.mesut.j2cpp.ast.CType;
 import com.mesut.j2cpp.cppast.CExpression;
 import com.mesut.j2cpp.cppast.expr.CFieldAccess;
+import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.map.Mapper;
 import com.mesut.j2cpp.util.TypeHelper;
 import org.eclipse.jdt.core.dom.*;
@@ -177,8 +179,18 @@ public class SourceVisitor extends ASTVisitor {
     }
 
     void addLibInclude(ITypeBinding type) {
-        if (type == null || !Config.writeLibHeader || type.isFromSource()) return;
+        if (type == null || !Config.writeLibHeader) return;
+        //a JVM descriptor ("I", "[Ljava/lang/String;") or a template parameter
+        //names no class, so it must never turn into an include path
+        if (type.isPrimitive() || type.isTypeVariable() || type.isCapture()
+                || type.isWildcardType()) return;
+        if (type.isArray()) {
+            addLibInclude(type.getElementType());
+            return;
+        }
+        if (type.isFromSource()) return;
         String name = type.getBinaryName();
+        if (name == null) name = type.getErasure().getBinaryName();
         if (name == null) return;
         //a mapper without a target (e.g. System) still needs its stub header
         Mapper.ClassInfo mapped = Mapper.instance.findClass(type);
@@ -496,14 +508,33 @@ public class SourceVisitor extends ASTVisitor {
                 if (!(binding instanceof ITypeBinding)) return;
                 ITypeBinding type = (ITypeBinding) binding;
                 if (type.isTypeVariable() || type.isCapture() || type.isWildcardType()) return;
+                //annotations produce no header, and local/anonymous classes are
+                //emitted inline in the translation unit that declares them
+                if (type.isAnnotation() || type.isLocal() || type.isAnonymous()) return;
+                //primitives and arrays have no header of their own; a JVM
+                //descriptor such as "I" or "[Ljava/lang/String;" must never
+                //become an include path
+                if (type.isPrimitive()) return;
+                if (type.isArray()) {
+                    add(type.getElementType());
+                    return;
+                }
                 String name = type.getErasure().getBinaryName();
                 if (name == null || name.contains("(")) return;
                 if (!type.isFromSource()) {
-                    if (JreRuntime.isImplemented(name)) includes.add(JreRuntime.headerPath(name));
+                    //add both the header and the stub itself: a JRE type that is
+                    //not implemented still gets a generated stub header
+                    addLibInclude(type);
                     return;
                 }
                 String header = name.replace("$", "_").replace(".", "/") + ".h";
                 if (!selfHeaders.contains(header)) includes.add(header);
+            }
+
+            //a field's type is never spelled out in the file that reads it, but
+            //dereferencing the field (name->table) needs the complete type
+            private void addField(IBinding binding) {
+                if (binding instanceof IVariableBinding var) add(var.getType());
             }
 
             //a class literal only needs the Class type; in stub mode its value is
@@ -516,19 +547,34 @@ public class SourceVisitor extends ASTVisitor {
 
             @Override
             public boolean visit(SimpleName node) {
-                if (!inTypeLiteral(node)) add(node.resolveBinding());
+                if (!inTypeLiteral(node)) {
+                    add(node.resolveBinding());
+                    addField(node.resolveBinding());
+                }
                 return true;
             }
 
             @Override
             public boolean visit(QualifiedName node) {
-                if (!inTypeLiteral(node)) add(node.resolveBinding());
+                if (!inTypeLiteral(node)) {
+                    add(node.resolveBinding());
+                    addField(node.resolveBinding());
+                }
                 return true;
             }
 
             @Override
             public boolean visit(SimpleType node) {
                 if (!inTypeLiteral(node)) add(node.resolveBinding());
+                return true;
+            }
+
+            //a call result is dereferenced (x->f), so its return type has to be
+            //a complete type here even though the type is never named in source
+            @Override
+            public boolean visit(MethodInvocation node) {
+                IMethodBinding mb = node.resolveMethodBinding();
+                if (mb != null) add(mb.getReturnType());
                 return true;
             }
         });
@@ -540,6 +586,9 @@ public class SourceVisitor extends ASTVisitor {
         for (Object o : cu.types()) {
             ITypeBinding type = ((AbstractTypeDeclaration) o).resolveBinding();
             if (type == null) continue;
+            //an annotation type produces no header, so it must not become a
+            //self include of the translation unit that declares it
+            if (type.isAnnotation()) continue;
             selfHeaders.add(type.getBinaryName().replace("$", "_").replace(".", "/") + ".h");
         }
         collectSourceTypeIncludes();
@@ -590,7 +639,8 @@ public class SourceVisitor extends ASTVisitor {
         code.line("//enum %s\n", cls);
         for (Object o : node.enumConstants()) {
             EnumConstantDeclaration c = (EnumConstantDeclaration) o;
-            code.line("%s* %s::%s = nullptr;\n", cls, cls, c.getName());
+            code.line("%s* %s::%s = nullptr;\n", cls, cls,
+                    Mapper.instance.mapFieldName(c.getName().getIdentifier(), binding));
         }
         String init = cls + "_init_enum";
         //enum constants with a class body form an anonymous subclass; emit a
@@ -614,17 +664,18 @@ public class SourceVisitor extends ASTVisitor {
         int ordinal = 0;
         for (Object o : node.enumConstants()) {
             EnumConstantDeclaration c = (EnumConstantDeclaration) o;
+            String mname = Mapper.instance.mapFieldName(c.getName().getIdentifier(), binding).toString();
             String created = c.getAnonymousClassDeclaration() != null
                     ? cls + "_" + c.getName()
                     : cls;
-            code.write("%s::%s = new %s(", cls, c.getName(), created);
+            code.write("%s::%s = new %s(", cls, mname, created);
             args((List<Expression>) c.arguments());
             code.write(");\n");
-            code.line("%s::%s->_ordinal = %d;\n", cls, c.getName(), ordinal++);
+            code.line("%s::%s->_ordinal = %d;\n", cls, mname, ordinal++);
             String nameInit = Config.useMappers
                     ? "new std::string(\"" + c.getName() + "\")"
                     : "new java::lang::String(" + wcharVector("\"" + c.getName() + "\"") + ")";
-            code.line("%s::%s->_name = %s;\n", cls, c.getName(), nameInit);
+            code.line("%s::%s->_name = %s;\n", cls, mname, nameInit);
         }
         code.line("    return true;\n}\n");
         code.line("static bool %s_done = %s();\n", init, init);
@@ -779,6 +830,13 @@ public class SourceVisitor extends ASTVisitor {
         }
     }
 
+    private static boolean hasVarargs(MethodDeclaration node) {
+        if (node.parameters().isEmpty()) return false;
+        Object last = node.parameters().get(node.parameters().size() - 1);
+        return last instanceof SingleVariableDeclaration
+                && ((SingleVariableDeclaration) last).isVarargs();
+    }
+
     public boolean visit(MethodDeclaration node) {
         if (node.getBody() == null) return false;
         IMethodBinding b = node.resolveBinding();
@@ -854,6 +912,12 @@ public class SourceVisitor extends ASTVisitor {
         if (innerCtor) {
             if (!node.parameters().isEmpty()) code.write(", ");
             code.write("%s* %s", cnameOf(outer), Config.parentName);
+        }
+        //matches the header declaration's extra parameter (incompatible
+        //covariant return hidden as an overload)
+        if (PreVisitor.hidesBase(b) && !hasVarargs(node)) {
+            if (!node.parameters().isEmpty()) code.write(", ");
+            code.write("int %s", CMethod.HIDE_PARAM);
         }
         code.write(")");
         boolean hasDelegation = false;
@@ -1058,6 +1122,9 @@ public class SourceVisitor extends ASTVisitor {
 
     void addTypeInclude(ITypeBinding type) {
         if (type == null || type.isPrimitive() || type.isArray()) return;
+        if (type.isAnnotation() || type.isLocal() || type.isAnonymous()) return;
+        //a template parameter names no class of its own
+        if (type.isTypeVariable() || type.isCapture() || type.isWildcardType()) return;
         if (type.isFromSource() && type.getBinaryName() != null) {
             String header = type.getBinaryName().replace("$", "_").replace(".", "/") + ".h";
             if (!selfHeaders.contains(header)) includes.add(header);
@@ -1087,6 +1154,25 @@ public class SourceVisitor extends ASTVisitor {
                 int len = (i + 1 < end && literal.charAt(i + 1) == 'u') ? 6 : 2;
                 part = literal.substring(i, Math.min(i + len, end));
                 i += len;
+                //a supplementary character is written as a UTF-16 surrogate pair;
+                //C++ rejects lone surrogates in universal-character names
+                if (part.length() == 6 && part.charAt(1) == 'u') {
+                    int cp = Integer.parseInt(part.substring(2), 16);
+                    if (Character.isHighSurrogate((char) cp) && i + 6 <= end
+                            && literal.charAt(i) == '\\' && literal.charAt(i + 1) == 'u') {
+                        int low = Integer.parseInt(literal.substring(i + 2, i + 6), 16);
+                        if (Character.isLowSurrogate((char) low)) {
+                            part = String.format("\\U%08X",
+                                    Character.toCodePoint((char) cp, (char) low));
+                            i += 6;
+                        }
+                    }
+                    else if (Character.isSurrogate((char) cp)) {
+                        //a lone surrogate is rejected as a universal-character
+                        //name; a hex escape carries the same value
+                        part = String.format("\\x%04X", cp);
+                    }
+                }
             }
             else {
                 part = String.valueOf(c);
@@ -1166,7 +1252,16 @@ public class SourceVisitor extends ASTVisitor {
         if (!Config.useMappers && !Config.type_char.equals("char")) {
             write("L");
         }
-        write(node.getEscapedValue());
+        //a lone surrogate code unit (e.g. one half of a supplementary character
+        //written as two char literals) is rejected as a universal-character name
+        String lit = node.getEscapedValue();
+        if (lit.length() == 8 && lit.startsWith("'\\u") && lit.endsWith("'")) {
+            int cp = Integer.parseInt(lit.substring(3, 7), 16);
+            if (Character.isSurrogate((char) cp)) {
+                lit = String.format("'\\x%04X'", cp);
+            }
+        }
+        write(lit);
         //literal.charValue = node.charValue();
         return false;
     }
@@ -1588,7 +1683,8 @@ public class SourceVisitor extends ASTVisitor {
             boolean auto = Config.use_auto && !frags.isEmpty();
             for (VariableDeclarationFragment frag : frags) {
                 if (frag.getInitializer() == null
-                        || !type.equals(frag.getInitializer().resolveTypeBinding())) {
+                        || !type.equals(frag.getInitializer().resolveTypeBinding())
+                        || erasedTypeVariableCall(frag.getInitializer())) {
                     auto = false;
                 }
             }
@@ -2130,7 +2226,8 @@ public class SourceVisitor extends ASTVisitor {
         boolean auto = Config.use_auto && !frags.isEmpty();
         for (VariableDeclarationFragment frag : frags) {
             if (frag.getInitializer() == null
-                    || !type.equals(frag.getInitializer().resolveTypeBinding())) {
+                    || !type.equals(frag.getInitializer().resolveTypeBinding())
+                    || erasedTypeVariableCall(frag.getInitializer())) {
                 auto = false;
             }
         }
@@ -2653,6 +2750,20 @@ public class SourceVisitor extends ASTVisitor {
     }
 
     //Java boxing/unboxing is implicit; make it explicit in the generated C++
+    //a call to a generic method whose declared return is a bare type variable
+    //(e.g. <T> T Context.get(Class<T>)) is erased to Object* in default mode, so
+    //the declared variable needs an explicit type and a downcast
+    private static boolean erasedTypeVariableCall(Expression e) {
+        if (Config.useMappers || !(e instanceof MethodInvocation)) return false;
+        IMethodBinding mb = ((MethodInvocation) e).resolveMethodBinding();
+        if (mb == null) return false;
+        ITypeBinding rt = mb.getMethodDeclaration().getReturnType();
+        if (!rt.isTypeVariable()) return false;
+        ITypeBinding[] bounds = rt.getTypeBounds();
+        return bounds.length == 0
+                || "java.lang.Object".equals(bounds[0].getQualifiedName());
+    }
+
     void writeValue(Expression e, ITypeBinding target) {
         if (Config.useMappers) {
             ITypeBinding et = e == null ? null : e.resolveTypeBinding();
@@ -2716,6 +2827,14 @@ public class SourceVisitor extends ASTVisitor {
                 write(")");
                 return;
             }
+        }
+        if (!Config.useMappers && !target.isPrimitive() && !target.isTypeVariable()
+                && !"java.lang.Object".equals(target.getQualifiedName())
+                && erasedTypeVariableCall(e)) {
+            write("dynamic_cast<%s>(", code.ptr(target));
+            e.accept(this);
+            write(")");
+            return;
         }
         if (exprType != null && exprType.isPrimitive() && !target.isPrimitive()) {
             addLibInclude(target);
@@ -3189,6 +3308,9 @@ public class SourceVisitor extends ASTVisitor {
             StubGenerator.instance.addMethod(binding);
         }
         addLibInclude(binding.getDeclaringClass());
+        //the result is dereferenced at the call site (x->f), so the return
+        //type's header is needed even when the type is never named in this file
+        addTypeInclude(binding.getReturnType());
         //Object::getClass() is declared in Object.h but defined out of line in
         //Class.h; a call site that never names Class otherwise would fail to
         //link, so pull the defining header in here
@@ -3457,7 +3579,10 @@ public class SourceVisitor extends ASTVisitor {
                         && Modifier.isFinal(binding.getModifiers())
                         && !variableBinding.getType().isPrimitive()
                         && !variableBinding.isEnumConstant()
-                        && onType.isFromSource();
+                        && onType.isFromSource()
+                        //interface fields are emitted inline (inline static), so
+                        //they are plain fields, not construct-on-first-use accessors
+                        && !onType.isInterface();
                 write("%s::%s%s", onType, name.toString(), asMethod ? "()" : "");
             }
             else if (inLambdaBody && lambdaParent != null && onType != null
@@ -3530,11 +3655,23 @@ public class SourceVisitor extends ASTVisitor {
             if (writeMappedField(variableBinding)) return false;
             CName mapped = Mapper.instance.mapFieldName(name, this.binding);
             if (Config.static_field_cofui && Modifier.isFinal(binding.getModifiers()) && !variableBinding.getType().isPrimitive()
-                    && !variableBinding.isEnumConstant() && typeBinding.isFromSource()) {
+                    && !variableBinding.isEnumConstant() && typeBinding.isFromSource()
+                    //interface fields are inline static, i.e. plain fields
+                    && !typeBinding.isInterface()) {
                 write("%s::%s()", typeBinding, mapped);
                 return false;
             }
             if (variableBinding.isField()) {
+                //a Java constant variable is inlined by javac too; using the
+                //literal avoids needing the declaring class's complete header
+                if (Modifier.isFinal(binding.getModifiers()) && variableBinding.getType().isPrimitive()
+                        && variableBinding.getConstantValue() != null) {
+                    String lit = HeaderWriter.constLiteral(variableBinding.getConstantValue());
+                    if (lit != null) {
+                        write(lit);
+                        return false;
+                    }
+                }
                 write("%s::%s", typeBinding, mapped);
                 return false;
             }

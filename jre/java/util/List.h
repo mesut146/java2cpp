@@ -16,24 +16,20 @@ template <typename E> class ListIterator;
 template <typename E>
 class List : public virtual Collection<E>, public ListTag, public QueueTag {
 public:
-    virtual bool add(E value) override = 0;
-    virtual void add(int index, E value) = 0;
-    virtual bool addAll(Collection<E>* values) = 0;
-    virtual int size() override = 0;
-    virtual bool isEmpty() override = 0;
-
-    virtual E get(int index) override = 0;
-    virtual E set(int index, E value) = 0;
-    virtual E remove(int index) = 0;
-    virtual bool remove(java::lang::Object* value) override = 0;
-
-    virtual bool contains(java::lang::Object* value) override {
-        return indexOf(value) >= 0;
-    }
-    virtual int indexOf(java::lang::Object* value) = 0;
-    virtual int lastIndexOf(java::lang::Object* value) = 0;
-    virtual std::vector<E>* toArray(std::vector<E>* target) override = 0;
-    virtual void clear() override = 0;
+    //Only methods that Collection does not declare live here. Re-declaring a
+    //Collection method would create a second final overrider in classes that
+    //inherit AbstractCollection as well (e.g. com.sun.tools.javac.util.List).
+    //The family tags declare size()/isEmpty() too, so unqualified uses in this
+    //class must be pinned to the Collection branch.
+    using Collection<E>::size;
+    using Collection<E>::isEmpty;
+    using Collection<E>::get;
+    //add(int,E)/remove(int) hide the single-argument Collection overloads
+    using Collection<E>::add;
+    using Collection<E>::remove;
+    virtual void add(int index, E value) {}
+    virtual E set(int index, E value) { return {}; }
+    virtual E remove(int index) { return {}; }
 
     //JVM AbstractList: equality is element-wise against any List; hashCode is
     //the 31-rolling element hash
@@ -52,9 +48,6 @@ public:
         for (int i = 0; i < size(); ++i) h = 31 * h + j2cppElementHash(get(i));
         return h;
     }
-
-    //defined after ListIterator so it is complete
-    java::util::Iterator* iterator() override;
 
     //default methods; templated so generated lambdas with narrowed
     //parameters still bind (Comparator<? super E>, UnaryOperator<E>)
@@ -109,11 +102,6 @@ public:
         return static_cast<java::lang::Object*>(list_->get(index_++));
     }
 };
-
-template <typename E>
-java::util::Iterator* List<E>::iterator() {
-    return new ListIterator<E>(this);
-}
 
 }//namespace util
 }//namespace java

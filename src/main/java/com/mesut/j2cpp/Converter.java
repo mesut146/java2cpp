@@ -167,7 +167,7 @@ public class Converter {
         BindingMap.reset();
         StubGenerator.reset();
         Logger.reset();
-        PreVisitor.RECORD_COMPONENTS.clear();
+        PreVisitor.clearStatics();
         try {
             Files.createDirectories(destDir);
             Files.createDirectories(destSrc);
@@ -303,6 +303,13 @@ public class Converter {
                 declarator.add(cc, ns);
             }
             forwardHeader.forwardDeclarator = declarator;
+            //generated fields are named after C library macros (TokenKind.EOF,
+            //TokenKind.NULL); <string> pulls <cstdio> in, so drop the macros
+            //before any generated declaration sees them
+            StringBuilder extra = new StringBuilder();
+            extra.append("//collides with a C library macro\n");
+            extra.append("#undef EOF\n");
+            extra.append("#undef NULL\n");
             if (Config.include_common_forwards) {
                 forwardHeader.includes.add("lib/lib_common.h");
                 //source classes inherit from Object, which needs a complete type
@@ -316,9 +323,10 @@ public class Converter {
                     }
                     //mapped boxed types are primitives in C++, so Object-typed
                     //positions need a real polymorphic holder for the value
-                    forwardHeader.extra = boxingSupport();
+                    extra.append(boxingSupport());
                 }
             }
+            forwardHeader.extra = extra.toString();
             System.out.println("wrote " + forwardHeader.getInclude());
             Util.writeHeader(forwardHeader, headerDir);
         }

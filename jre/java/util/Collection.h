@@ -112,11 +112,15 @@ class Collection : public virtual java::lang::Object, public java::lang::Iterabl
 public:
     virtual bool add(E value) = 0;
     virtual bool remove(java::lang::Object* value) = 0;
-    virtual int size() = 0;
-    virtual bool isEmpty() = 0;
-    virtual E get(int index) = 0;
-    virtual void clear() = 0;
-    virtual java::util::Iterator* iterator() override = 0;
+    //size/isEmpty/get/clear/iterator are implemented here (not pure): a class
+    //inheriting both a JRE collection and a generated Collection stub (e.g.
+    //com.sun.tools.javac.util.List extends AbstractCollection and implements
+    //java.util.List) would otherwise have no unique final overrider
+    virtual int size() { return 0; }
+    virtual bool isEmpty() { return size() == 0; }
+    virtual E get(int index) { return {}; }
+    virtual void clear() {}
+    virtual java::util::Iterator* iterator() { return nullptr; }
 
     virtual bool contains(java::lang::Object* value) {
         for (int i = 0; i < size(); ++i) {
@@ -166,7 +170,7 @@ public:
         else return nullptr;
     }
 
-    bool addAll(Collection<E>* values) {
+    virtual bool addAll(Collection<E>* values) {
         if (!values) return false;
         bool changed = false;
         for (int i = 0; i < values->size(); ++i) changed |= add(values->get(i));

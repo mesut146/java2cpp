@@ -16,7 +16,8 @@ public:
     virtual E poll() = 0;
     virtual E peek() = 0;
 
-    //Queue.remove() has no index argument
+    //Queue.remove() has no index argument; keep the inherited overloads visible
+    using Collection<E>::remove;
     virtual E remove() = 0;
     virtual E element() = 0;
 };

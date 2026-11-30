@@ -79,6 +79,7 @@ public:
         return result;
     }
     void clear() override { values_.clear(); }
+    java::util::Iterator* iterator() override { return new ListIterator<E>(this); }
 };
 
 template <typename E>

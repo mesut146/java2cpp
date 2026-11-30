@@ -8,6 +8,7 @@ import com.mesut.j2cpp.ast.CName;
 import com.mesut.j2cpp.ast.CParameter;
 import com.mesut.j2cpp.ast.CType;
 import com.mesut.j2cpp.map.ClassMap;
+import com.mesut.j2cpp.map.Mapper;
 import com.mesut.j2cpp.util.ForwardDeclarator;
 import com.mesut.j2cpp.visitor.PreVisitor;
 import com.mesut.j2cpp.visitor.TypeVisitor;
@@ -197,7 +198,8 @@ public class StubGenerator {
             }
         }
         CField field = new CField();
-        field.setName(CName.from(binding.getName()));
+        //escape identifiers that would collide with C macros (NULL, EOF)
+        field.setName(Mapper.instance.mapFieldName(binding.getName(), cc));
         //register the field's type so stubs and forward declarations are generated for it
         addType(binding.getType());
         field.setType(TypeVisitor.fromBinding(binding.getType(), cc));
@@ -243,6 +245,9 @@ public class StubGenerator {
                 continue;
             }
             CHeader header = new CHeader(headerPath);
+            //signature types are only forward-declared in lib_common.h; without
+            //this include a stub mentioning e.g. IntStream does not compile
+            header.includes.add("lib/lib_common.h");
             Set<String> jreHeaders = new LinkedHashSet<>();
             collectBaseIncludes(cc, jreHeaders);
             for (CField field : cc.fields) collectJreIncludes(field.type, jreHeaders);

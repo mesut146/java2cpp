@@ -1,6 +1,7 @@
 //common.h first: jre headers expect the generated forward declarations
 #include "common.h"
 #include "jre/java/lang/System.h"
+#include <cstdint>
 
 //definitions for the classes declared in jre/java/lang/System.h; compiled into the
 //j2cppjre runtime library (see CMakeLists.txt)
@@ -18,6 +19,9 @@ long java::lang::System::nanoTime() {
                 duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
 }
 void java::lang::System::exit(int status) { std::exit(status); }
+long java::lang::System::identityHashCode(java::lang::Object* x) {
+    return static_cast<long>(reinterpret_cast<uintptr_t>(x) & 0x7fffffffL);
+}
 String* java::lang::System::getProperty(String* name) {
     if (!name) return nullptr;
     std::string key = *name->utf8();

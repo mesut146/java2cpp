@@ -123,15 +123,14 @@ public class TypeVisitor {
     //raw erasure of a type variable / wildcard: leftmost bound without type args
     public static CType erasedType(ITypeBinding binding) {
         ITypeBinding erasure = binding == null ? null : binding.getErasure();
-        if (erasure == null || erasure.isTypeVariable() || erasure.isWildcardType()) {
+        if (erasure == null || erasure.isTypeVariable() || erasure.isWildcardType()
+                || erasure.isCapture()) {
             return TypeHelper.getObjectType();
         }
-        String name = getBinaryName(erasure);
-        CType raw = new CType(name);
-        raw.realName = name;
-        raw.binding = erasure;
-        raw.fromSource = erasure.isFromSource();
-        return raw;
+        //go through the normal conversion: it flattens a nested class to
+        //Outer_Inner (a raw CType would print the invalid Outer::Inner) and the
+        //erased flag then drops the bound's own type arguments for Object
+        return fromBinding0(erasure, null, true);
     }
 
     public static CType fromBinding(ITypeBinding binding) {
@@ -143,8 +142,16 @@ public class TypeVisitor {
     }
 
     public static CType fromBinding0(ITypeBinding binding, CClass cc) {
+        return fromBinding0(binding, cc, false);
+    }
+
+    //'erased' marks a use where Java dropped the type arguments (a wildcard
+    //bound, a capture or a method type variable); the C++ type is still a
+    //template, so its arguments are filled with Object instead
+    private static CType fromBinding0(ITypeBinding binding, CClass cc, boolean erased) {
         if (binding.isArray()) {
-            return ArrayHelper.makeArrayType(fromBinding0(binding.getElementType(), cc), binding.getDimensions());
+            return ArrayHelper.makeArrayType(fromBinding0(binding.getElementType(), cc, erased),
+                    binding.getDimensions());
         }
         if (binding.isWildcardType()) {
             return Mapper.instance.mapType(erasedType(binding), cc);
@@ -158,6 +165,10 @@ public class TypeVisitor {
 
         CType type;
         if (binding.isTypeVariable()) {//<T>
+            //a bare class type parameter must stay a template name (JRE mode does
+            //not template methods, but the parameter still needs a name); a
+            //method type variable is erased to its leftmost bound unless the
+            //method is emitted as a member template
             if (!Config.useMappers || binding.getDeclaringMethod() == null
                     || (keepTypeVars && activeTypeVars.contains(binding.getName()))) {
                 //class type parameter, stub mode, or an in-scope method template
@@ -184,7 +195,7 @@ public class TypeVisitor {
             type.realName = name;
             type.binding = binding;
             if (binding.isGenericType()) {
-                if (!binding.isFromSource()) {
+                if (erased || !binding.isFromSource()) {
                     //binary APIs often use raw generic types (e.g. JDT's
                     //List-returning methods). Java erasure makes their element
                     //type Object; use that so the C++ template is well-formed
@@ -207,7 +218,7 @@ public class TypeVisitor {
                     type.typeNames.add(tpp);
                 }
             }
-            if (type.typeNames.isEmpty() && !binding.isFromSource()) {
+            if (type.typeNames.isEmpty() && (erased || !binding.isFromSource())) {
                 //some JDT bindings expose a raw mapped type without reporting
                 //it as generic (e.g. legacy List-returning APIs)
                 Mapper.ClassInfo info = Mapper.instance.findClass(binding);

@@ -183,6 +183,8 @@ public class HeaderWriter {
 
     private void addSourceInclude(ITypeBinding binding, Set<String> headers) {
         if (binding == null) return;
+        //annotations produce no header; local/anonymous classes are inline
+        if (binding.isAnnotation() || binding.isLocal() || binding.isAnonymous()) return;
         if (binding.isArray()) {
             addSourceInclude(binding.getElementType(), headers);
             return;
@@ -225,6 +227,7 @@ public class HeaderWriter {
     private void addSignatureInclude(ITypeBinding binding, Set<String> headers) {
         if (binding == null || binding.isPrimitive() || binding.isTypeVariable()
                 || binding.isWildcardType()) return;
+        if (binding.isAnnotation() || binding.isLocal() || binding.isAnonymous()) return;
         if (binding.isArray()) {
             addSignatureInclude(binding.getElementType(), headers);
             return;
@@ -240,6 +243,83 @@ public class HeaderWriter {
         headers.add(JreRuntime.isImplemented(name)
                 ? JreRuntime.headerPath(name)
                 : "lib/" + name.replace("$", "_").replace(".", "/") + ".h");
+    }
+
+    //signature types of a type's own members, without its bases; used for enums
+    //whose synthetic superclass (java.lang.Enum) has no generated header
+    private Set<String> memberIncludes(ITypeBinding binding, List<BodyDeclaration> bodies) {
+        Set<String> headers = new LinkedHashSet<>();
+        for (BodyDeclaration body : bodies) {
+            if (body instanceof FieldDeclaration) {
+                for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) ((FieldDeclaration) body).fragments()) {
+                    addSignatureInclude(fragType(frag), headers);
+                }
+            }
+            else if (body instanceof MethodDeclaration) {
+                MethodDeclaration method = (MethodDeclaration) body;
+                addSignatureInclude(methodReturn(method), headers);
+                for (Object param : method.parameters()) {
+                    addSignatureInclude(((SingleVariableDeclaration) param).getType().resolveBinding(), headers);
+                }
+                IMethodBinding mb = method.resolveBinding();
+                if (needsCompleteReturn(mb)) addSourceInclude(mb.getReturnType(), headers);
+            }
+        }
+        headers.remove(headerPath(binding).getFileName().toString());
+        headers.remove(cname(binding) + ".h");
+        return headers;
+    }
+
+    //value of a Java compile-time constant, ready for a constexpr initializer;
+    //null when it cannot be expressed as a C++ literal
+    public static String constLiteral(Object v) {
+        if (v == null) return null;
+        if (v instanceof Integer || v instanceof Short || v instanceof Byte) return v.toString();
+        if (v instanceof Boolean) return v.toString();
+        if (v instanceof Long l) {
+            //the literal -9223372036854775808 does not exist; it overflows
+            return l == Long.MIN_VALUE ? "(-9223372036854775807L - 1)" : l + "L";
+        }
+        if (v instanceof Float f) return Float.isFinite(f) ? f + "f" : null;
+        if (v instanceof Double d) return Double.isFinite(d) ? d.toString() : null;
+        if (v instanceof Character c) {
+            int cp = c;
+            String esc = cp >= 0x20 && cp < 0x7f && c != '\\' && c != '\''
+                    ? String.valueOf(c) : String.format("\\u%04x", cp);
+            //a wide character literal has the type Config.type_char maps to
+            return ("char16_t".equals(Config.type_char) ? "u" : "L") + "'" + esc + "'";
+        }
+        return null;
+    }
+
+    //C++ verifies a covariant return type against the complete derived class, so
+    //an overriding method whose return type differs from the overridden one needs
+    //that type's definition, not just the forward declaration the header emits
+    private static boolean needsCompleteReturn(IMethodBinding m) {
+        if (m == null || m.isConstructor()) return false;
+        ITypeBinding own = m.getReturnType();
+        if (own == null || own.isPrimitive() || !own.isFromSource()) return false;
+        ITypeBinding dc = m.getDeclaringClass();
+        if (dc == null) return false;
+        List<ITypeBinding> todo = new ArrayList<>();
+        if (dc.getSuperclass() != null) todo.add(dc.getSuperclass());
+        for (ITypeBinding i : dc.getInterfaces()) todo.add(i);
+        Set<String> seen = new java.util.HashSet<>();
+        String ownErased = own.getErasure().getQualifiedName();
+        while (!todo.isEmpty()) {
+            ITypeBinding b = todo.remove(0);
+            if (b == null || !seen.add(b.getQualifiedName())) continue;
+            for (IMethodBinding sm : b.getDeclaredMethods()) {
+                if (!sm.getName().equals(m.getName())) continue;
+                if (sm.getParameterTypes().length != m.getParameterTypes().length) continue;
+                ITypeBinding base = sm.getReturnType();
+                if (base == null) continue;
+                if (!base.getErasure().getQualifiedName().equals(ownErased)) return true;
+            }
+            if (b.getSuperclass() != null) todo.add(b.getSuperclass());
+            for (ITypeBinding i : b.getInterfaces()) todo.add(i);
+        }
+        return false;
     }
 
     private Set<String> sourceIncludes(ITypeBinding binding, List<BodyDeclaration> bodies) {
@@ -258,6 +338,8 @@ public class HeaderWriter {
                 for (Object param : method.parameters()) {
                     addSignatureInclude(((SingleVariableDeclaration) param).getType().resolveBinding(), headers);
                 }
+                IMethodBinding mb = method.resolveBinding();
+                if (needsCompleteReturn(mb)) addSourceInclude(mb.getReturnType(), headers);
             }
         }
         headers.remove(headerPath(binding).getFileName().toString());
@@ -268,6 +350,7 @@ public class HeaderWriter {
     private void addSourceForward(ITypeBinding binding, Set<ITypeBinding> names) {
         if (binding == null || binding.isPrimitive() || binding.isTypeVariable()
                 || binding.isWildcardType()) return;
+        if (binding.isAnnotation() || binding.isLocal() || binding.isAnonymous()) return;
         if (binding.isArray()) {
             addSourceForward(binding.getElementType(), names);
             return;
@@ -310,7 +393,15 @@ public class HeaderWriter {
         Set<String> initIncludes = new LinkedHashSet<>();
         for (BodyDeclaration body : (List<BodyDeclaration>) (List<?>) node.bodyDeclarations()) {
             if (!(body instanceof FieldDeclaration)) continue;
-            for (Object o : ((FieldDeclaration) body).fragments()) {
+            FieldDeclaration fd = (FieldDeclaration) body;
+            //a static field's initializer is emitted in the .cpp (construct-on-
+            //first-use accessor or plain definition), never inline here, so its
+            //types must not pull headers into this one (that can close a cycle:
+            //Type.h vs its nested Type.JCNoType)
+            boolean staticField = Modifier.isStatic(fd.getModifiers()) || binding.isInterface();
+            boolean ifaceField2 = staticField && binding.isInterface();
+            if (staticField && !ifaceField2) continue;
+            for (Object o : fd.fragments()) {
                 VariableDeclarationFragment frag = (VariableDeclarationFragment) o;
                 if (frag.getInitializer() == null) continue;
                 SourceVisitor scanner = new SourceVisitor(null, null);
@@ -352,6 +443,18 @@ public class HeaderWriter {
             CType ct = TypeVisitor.fromBinding(forward);
             String ns = ct.ns == null ? null : ct.ns.getAll();
             if (ns != null && !ns.isEmpty()) code.write("namespace %s {\n", ns);
+            //a generic type must be forward-declared with its template header,
+            //otherwise its definition is a non-template redeclaration
+            ITypeBinding decl = forward.getTypeDeclaration();
+            ITypeBinding[] fwdParams = decl == null ? new ITypeBinding[0] : decl.getTypeParameters();
+            if (fwdParams.length > 0) {
+                StringBuilder tpl = new StringBuilder("template <");
+                for (int i = 0; i < fwdParams.length; i++) {
+                    if (i > 0) tpl.append(", ");
+                    tpl.append("class ").append(fwdParams[i].getName());
+                }
+                code.write("%s>\n", tpl);
+            }
             code.write("class %s;\n", cname(forward));
             if (ns != null && !ns.isEmpty()) code.write("}\n");
         }
@@ -404,7 +507,12 @@ public class HeaderWriter {
         else {
             for (int i = 0; i < bases.size(); i++) {
                 if (i > 0) code.write(", ");
-                code.write("public %s", bases.get(i));
+                //an interface edge must be virtual: the same interface is often
+                //reachable twice (through a superclass and directly), and a
+                //non-virtual edge would create a duplicate subobject, which makes
+                //the class an ambiguous base and breaks final overriders
+                code.write("public %s%s", bases.get(i).isInterface() ? virtualPrefix() : "",
+                        bases.get(i));
             }
         }
         code.write("{\n");
@@ -707,8 +815,43 @@ public class HeaderWriter {
         }
         Set<String> enumHeaders = new LinkedHashSet<>();
         for (ITypeBinding iface : enumBases) addSourceInclude(iface, enumHeaders);
+        List<BodyDeclaration> enumBodies = (List<BodyDeclaration>) (List<?>) n.bodyDeclarations();
+        //an enum declares real members, so its header needs the same signature
+        //includes a class header gets; only the synthetic java.lang.Enum
+        //superclass is left out because it has no generated header
+        enumHeaders.addAll(memberIncludes(binding, enumBodies));
+        //field initializers are emitted inline below, so their expressions may
+        //need runtime headers that signature-based collection cannot see
+        Set<String> mappedIncludes = new LinkedHashSet<>();
+        for (BodyDeclaration body : enumBodies) {
+            if (!(body instanceof FieldDeclaration)) continue;
+            for (Object o : ((FieldDeclaration) body).fragments()) {
+                VariableDeclarationFragment frag = (VariableDeclarationFragment) o;
+                if (frag.getInitializer() == null) continue;
+                SourceVisitor scanner = new SourceVisitor(null, null);
+                scanner.binding = binding;
+                frag.getInitializer().accept(scanner);
+                mappedIncludes.addAll(scanner.includes);
+            }
+        }
+        for (ITypeBinding iface : enumBases) collectMappedIncludes(iface, mappedIncludes);
+        for (BodyDeclaration body : enumBodies) {
+            if (body instanceof FieldDeclaration) {
+                for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) ((FieldDeclaration) body).fragments()) {
+                    collectMappedIncludes(fragType(frag), mappedIncludes);
+                }
+            }
+            else if (body instanceof MethodDeclaration) {
+                MethodDeclaration method = (MethodDeclaration) body;
+                collectMappedIncludes(methodReturn(method), mappedIncludes);
+                for (Object param : method.parameters()) {
+                    collectMappedIncludes(((SingleVariableDeclaration) param).getType().resolveBinding(), mappedIncludes);
+                }
+            }
+        }
         //includes must be outside the namespace
         for (String header : enumHeaders) code.write("#include \"%s\"\n", header);
+        for (String inc : mappedIncludes) code.write("%s\n", new IncludeStmt(inc));
         nsBegin();
         if (enumBases.isEmpty()) {
             //Object has a generated stub; java::lang::Enum does not
@@ -719,7 +862,7 @@ public class HeaderWriter {
             code.line("class %s: ", cname(binding));
             for (int i = 0; i < enumBases.size(); i++) {
                 if (i > 0) code.write(", ");
-                code.write("public %s", enumBases.get(i));
+                code.write("public %s%s", virtualPrefix(), enumBases.get(i));
             }
             code.write("{\n");
         }
@@ -732,7 +875,10 @@ public class HeaderWriter {
         int ordinal = 0;
 
         for (EnumConstantDeclaration cons : (List<EnumConstantDeclaration>) n.enumConstants()) {
-            code.line("static %s %s;\n", code.ptr(binding), cons.getName());
+            //an enum constant is a static field: run it through the same mapper
+            //so names that collide with C macros (NULL, EOF) are escaped
+            code.line("static %s %s;\n", code.ptr(binding),
+                    Mapper.instance.mapFieldName(cons.getName().getIdentifier(), binding));
             ordinal++;
         }
 
@@ -775,7 +921,8 @@ public class HeaderWriter {
                     + "    std::vector<%s*>* result = new std::vector<%s*>();\n",
                     cls, cls, cls);
             for (EnumConstantDeclaration cons : (List<EnumConstantDeclaration>) n.enumConstants()) {
-                code.line("    result->push_back(%s);\n", cons.getName());
+                code.line("    result->push_back(%s);\n",
+                        Mapper.instance.mapFieldName(cons.getName().getIdentifier(), binding));
             }
             code.line("    return result;\n}\n");
         }
@@ -784,7 +931,8 @@ public class HeaderWriter {
             for (EnumConstantDeclaration cons : (List<EnumConstantDeclaration>) n.enumConstants()) {
                 code.line("    if (name && %s == \"%s\") return %s;\n",
                         Config.useMappers ? "*name" : "*name->utf8()",
-                        cons.getName(), cons.getName());
+                        cons.getName(),
+                        Mapper.instance.mapFieldName(cons.getName().getIdentifier(), binding));
             }
             code.line("    return nullptr;\n}\n");
         }
@@ -796,6 +944,46 @@ public class HeaderWriter {
         code.line("};");
         nsEnd();
         writeGenerated(headerPath(binding));
+    }
+
+    //an anonymous class or lambda body is emitted as a local struct in the .cpp
+    //of the enclosing source file, so a header cannot name it in a field
+    //initializer (Anon0/Lambda0 would be undefined there)
+    private static boolean hasInlineLocalType(Expression init) {
+        if (init == null) return false;
+        final boolean[] found = {false};
+        init.accept(new ASTVisitor() {
+            @Override
+            public boolean visit(ClassInstanceCreation node) {
+                if (node.getAnonymousClassDeclaration() != null) found[0] = true;
+                return !found[0];
+            }
+
+            @Override
+            public boolean visit(LambdaExpression node) {
+                found[0] = true;
+                return false;
+            }
+
+            @Override
+            public boolean visit(ExpressionMethodReference node) {
+                found[0] = true;
+                return false;
+            }
+
+            @Override
+            public boolean visit(TypeMethodReference node) {
+                found[0] = true;
+                return false;
+            }
+
+            @Override
+            public boolean visit(SuperMethodReference node) {
+                found[0] = true;
+                return false;
+            }
+        });
+        return found[0];
     }
 
     public void visit(FieldDeclaration node, ITypeBinding clazz) {
@@ -831,7 +1019,18 @@ public class HeaderWriter {
                 code.write("();\n");
                 continue;
             }
-            if (coe || ifaceField || (!isStatic && frag.getInitializer() != null)) {
+            if (coe) {
+                //a Java compile-time constant is inlined by javac; emit its value
+                //so the initializer is never evaluated in a constexpr context
+                //(e.g. (int) Diagnostic::NOPOS names a class template member)
+                String lit = constLiteral(field.getConstantValue());
+                if (lit != null) {
+                    code.write(" = %s;\n", lit);
+                    continue;
+                }
+            }
+            if ((coe || ifaceField || (!isStatic && frag.getInitializer() != null))
+                    && !hasInlineLocalType(frag.getInitializer())) {
                 sourceVisitor = new SourceVisitor(null, null);
                 sourceVisitor.binding = clazz;
                 frag.getInitializer().accept(sourceVisitor);
@@ -842,6 +1041,13 @@ public class HeaderWriter {
                 code.write(";\n");
             }
         }
+    }
+
+    private static boolean hasVarargs(MethodDeclaration node) {
+        if (node.parameters().isEmpty()) return false;
+        Object last = node.parameters().get(node.parameters().size() - 1);
+        return last instanceof SingleVariableDeclaration
+                && ((SingleVariableDeclaration) last).isVarargs();
     }
 
     public void visit(MethodDeclaration node) {
@@ -912,9 +1118,23 @@ public class HeaderWriter {
                 && (binding.getDeclaringClass().isInterface()
                 || Modifier.isAbstract(binding.getModifiers()));
         CMethod cm = ClassMap.sourceMap.getMethod(binding);
+        boolean hidesBase = cm != null && cm.hidesBase;
+        boolean forceConcrete = cm != null && cm.forceConcrete;
+        //a declaration that hides an incompatible base override is a plain
+        //member: C++ would reject it as a virtual override
+        if (hidesBase) abstractMethod = false;
         boolean virtualMethod = !staticMethod && !privateMethod
                 && cm != null && cm.isVirtual();
-        if (abstractMethod || virtualMethod) {
+        boolean pureVirtual = abstractMethod && !forceConcrete
+                && (cm == null || cm.isPureVirtual);
+        //a member template cannot be virtual in C++ (no template virtual
+        //functions), and javac's visitor APIs are generic methods such as
+        //<R,P> R accept(TreeVisitor<R,P> v, P p) declared abstract. Such a
+        //method becomes a plain (non-virtual, non-pure) member template with
+        //an empty body: calls through the concrete class still resolve, and
+        //the erased base no longer makes the whole header ill-formed.
+        boolean ownTemplate = methodTemplate != null;
+        if (!hidesBase && !forceConcrete && (abstractMethod || virtualMethod) && !ownTemplate) {
             code.write("virtual ");
         }
         if (!binding.isConstructor()) {
@@ -946,12 +1166,36 @@ public class HeaderWriter {
             if (!node.parameters().isEmpty()) code.write(", ");
             code.write("%s* %s", cname(outer), Config.parentName);
         }
+        //C++ has no covariant return for unrelated template instantiations; an
+        //extra defaulted parameter makes this declaration a distinct overload
+        //instead of an ill-formed override (call sites stay unchanged)
+        if (PreVisitor.hidesBase(binding) && !hasVarargs(node)) {
+            if (!node.parameters().isEmpty()) code.write(", ");
+            code.write("int %s = 0", CMethod.HIDE_PARAM);
+        }
         code.write(")");
-        if (cm != null && cm.isOverride && !Modifier.isStatic(binding.getModifiers())) {
+        //a hidden overload (see hidesBase) is not an override; a member template
+        //cannot be virtual; everything else may carry the specifier
+        if (cm != null && cm.isOverride && !staticMethod && !privateMethod && !ownTemplate
+                && !PreVisitor.hidesBase(binding) && !forceConcrete) {
             code.write(" override");
         }
-        if (abstractMethod) {
-            code.write(" = 0;\n");
+        if (pureVirtual) {
+            if (ownTemplate) {
+                //cannot be pure: a pure virtual would require 'virtual'
+                if (binding.getReturnType().getName().equals("void")) code.write(" {}\n");
+                else code.write(" { return {}; }\n");
+            }
+            else {
+                code.write(" = 0;\n");
+            }
+        }
+        else if (forceConcrete) {
+            //the Java method is abstract but a subclass override is not
+            //expressible covariantly in C++; give the base an empty body so the
+            //subclass is not forced to (and cannot) override it
+            if (binding.getReturnType().getName().equals("void")) code.write(" {}\n");
+            else code.write(" { return {}; }\n");
         }
         else {
             code.write(";\n");

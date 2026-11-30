@@ -58,10 +58,20 @@ class Map : public virtual java::lang::Object, public MapTag {
 public:
     virtual V put(K key, V value) = 0;
     virtual V get(java::lang::Object* key) = 0;
-    virtual V getOrDefault(java::lang::Object* key, V fallback) = 0;
-    virtual V putIfAbsent(K key, V value) = 0;
+    virtual V getOrDefault(java::lang::Object* key, V fallback) {
+        return containsKey(key) ? get(key) : fallback;
+    }
+    virtual V putIfAbsent(K key, V value) {
+        if (containsKey(key)) return get(key);
+        put(key, value);
+        return value;
+    }
     virtual V remove(java::lang::Object* key) = 0;
-    virtual bool remove(java::lang::Object* key, java::lang::Object* value) = 0;
+    virtual bool remove(java::lang::Object* key, java::lang::Object* value) {
+        if (!containsKey(key)) return false;
+        remove(key);
+        return true;
+    }
     virtual bool containsKey(java::lang::Object* key) = 0;
     virtual bool containsValue(java::lang::Object* value) = 0;
     virtual int size() = 0;
@@ -98,7 +108,10 @@ public:
         return value;
     }
 
-    virtual std::vector<std::pair<K, V>>& entries() = 0;
+    virtual std::vector<std::pair<K, V>>& entries() {
+        static std::vector<std::pair<K, V>> empty;
+        return empty;
+    }
 
     //JVM AbstractMap.toString(): "{k1=v1, k2=v2}"; keys/values render like
     //collection elements (Object::toString(), "null" for null)

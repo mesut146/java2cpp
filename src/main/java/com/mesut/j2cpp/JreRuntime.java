@@ -60,7 +60,8 @@ public final class JreRuntime {
             "java/util/function/ToIntFunction.h", "java/util/function/ToLongFunction.h",
             "java/util/function/ToDoubleFunction.h", "java/util/function/LongUnaryOperator.h",
             "java/util/function/DoubleUnaryOperator.h",
-            "java/util/Random.h", "java/util/UUID.h"
+            "java/util/Random.h", "java/util/UUID.h",
+            "javax/annotation/processing/Completion.h"
     };
 
     private static final Set<String> IMPLEMENTED = new LinkedHashSet<>();
@@ -89,6 +90,10 @@ public final class JreRuntime {
     public static String headerPath(String binaryName) {
         String key = binaryName.replace('$', '.');
         if (key.equals("java.util.Map.Entry")) return "jre/java/util/Map.h";
+        if (key.equals("java.util.stream.Collectors")) return "jre/java/util/stream/Stream.h";
+        //ListIterator is declared alongside List, so the stub in
+        //lib/java/util/ListIterator.h would redefine it
+        if (key.equals("java.util.ListIterator")) return "jre/java/util/List.h";
         return "jre/" + key.replace('.', '/') + ".h";
     }
 

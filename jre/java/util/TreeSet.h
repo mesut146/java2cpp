@@ -57,6 +57,7 @@ public:
     int size() override { return static_cast<int>(values_.size()); }
     bool isEmpty() override { return values_.empty(); }
     void clear() override { values_.clear(); }
+    java::util::Iterator* iterator() override { return new SetIterator<E>(this); }
 
     E operator[](int index) { return get(index); }
 };

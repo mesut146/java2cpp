@@ -14,16 +14,14 @@ template <typename E> class SetIterator;
 template <typename E>
 class Set : public virtual Collection<E>, public SetTag {
 public:
-    bool add(E value) override = 0;
-    bool remove(java::lang::Object* value) override = 0;
-    bool contains(java::lang::Object* value) override = 0;
-    E get(int index) override = 0;
-    int size() override = 0;
-    bool isEmpty() override = 0;
-    void clear() override = 0;
-
-    //a fresh iterator per call, so repeating for-each starts from the beginning
-    java::util::Iterator* iterator() override { return new SetIterator<E>(this); }
+    //Only methods that Collection does not declare live here; re-declaring
+    //them would produce a second final overrider in classes that also inherit
+    //AbstractSet (see jre/java/util/List.h)
+    //only size()/isEmpty()/get() are pinned: Collection does not redeclare
+    //add(E)/remove(Object)/contains(), and a 'using' would hide them
+    using Collection<E>::size;
+    using Collection<E>::isEmpty;
+    using Collection<E>::get;
 
     //JVM AbstractSet: equality against any Set with the same elements
     //(order-independent); hashCode is the sum of the element hashCodes

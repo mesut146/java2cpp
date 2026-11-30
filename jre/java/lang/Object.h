@@ -28,6 +28,10 @@ class Object {
     virtual String* toString();
     virtual bool equals(Object* o);
     virtual int hashCode();
+    //java.lang.Object.clone(); converted classes that implement Cloneable
+    //(e.g. JCTree) mark their clone() as 'override', which requires a virtual
+    //base declaration here
+    virtual Object* clone() { return this; }
     Class<Object*>* getClass();
 
     virtual const char* j2cppClassName() const;

@@ -17,6 +17,8 @@
 #include "lib/java/lang/constant/ConstantDesc.h"
 #include "jre/java/lang/Object.h"
 
+namespace java{ namespace util { class Locale; } }
+
 namespace java{
 namespace lang{
 
@@ -80,6 +82,9 @@ class String : public virtual Object, public java::io::Serializable,
     bool isBlank();
     String* toUpperCase();
     String* toLowerCase();
+    //the locale is accepted but not applied: the runtime only folds ASCII
+    String* toUpperCase(java::util::Locale* locale) { return toUpperCase(); }
+    String* toLowerCase(java::util::Locale* locale) { return toLowerCase(); }
     static String* join(String* delim, std::vector<CharSequence*>* parts);
     template <typename Container>
     static String* join(String* delim, Container* parts) {

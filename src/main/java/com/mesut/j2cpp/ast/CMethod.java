@@ -18,6 +18,17 @@ public class CMethod extends ModifierNode {
     public boolean isCons = false;//is constructor
     public boolean isPureVirtual = false;
     public boolean isOverride = false;
+    //C++ cannot express this override: the return type is not covariant in C++
+    //(template instantiations, arrays). The declaration hides the base method
+    //instead of overriding it, so no 'virtual', no pure specifier.
+    public boolean hidesBase = false;
+    //name of the extra defaulted parameter that turns an incompatible override
+    //into a plain overload (a same-signature function is always an override in
+    //C++, even without 'virtual')
+    public static final String HIDE_PARAM = "_j2cpp_hide";
+    //this declaration has an incompatible override somewhere below it; it must
+    //stay callable and must not be pure, or subclasses would be abstract
+    public boolean forceConcrete = false;
     public CClass parent;
     public CBlockStatement body;
     //explicit inline body for generated stubs (full text after the signature)
@@ -43,26 +54,74 @@ public class CMethod extends ModifierNode {
             }
             return forwarded.append(")").toString();
         }
-        if (base == null) return "";
-        CMethod baseCons = base.firstConstructor();
+        //prefer a base constructor whose arity matches ours and that accepts the
+        //most of our own argument types; the Java super(...) call is not replayed,
+        //so only forward arguments whose types line up and pad the rest (stub
+        //bodies are empty anyway)
+        CMethod baseCons = pickBaseConstructor(base);
         if (baseCons == null) return "";
-        //prefer a base constructor whose arity matches ours: Java stubs often
-        //declare both a no-arg and (String) constructor, and picking the first
-        //would silently drop a forwarded message argument
-        if (baseCons.params.size() != params.size()) {
-            for (CMethod candidate : base.methods) {
-                if (candidate.isCons && candidate.params.size() == params.size()) {
-                    baseCons = candidate;
-                    break;
-                }
-            }
-        }
         StringBuilder sb = new StringBuilder(" : ").append(parent.superClass).append("(");
         for (int i = 0; i < baseCons.params.size(); i++) {
             if (i > 0) sb.append(", ");
-            sb.append(i < params.size() ? params.get(i).name.name : "{}");
+            if (i < params.size() && sameType(baseCons.params.get(i), params.get(i))) {
+                sb.append(params.get(i).name.name);
+            }
+            else {
+                sb.append(padValue(baseCons.params.get(i)));
+            }
         }
         return sb.append(")").toString();
+    }
+
+    private CMethod pickBaseConstructor(CClass base) {
+        CMethod arityBest = null;
+        int arityScore = -1;
+        CMethod noArg = null;
+        for (CMethod candidate : base.methods) {
+            if (!candidate.isCons) continue;
+            if (candidate.params.isEmpty() && noArg == null) noArg = candidate;
+            if (candidate.params.size() != params.size()) continue;
+            int score = 0;
+            for (int i = 0; i < params.size(); i++) {
+                if (sameType(candidate.params.get(i), params.get(i))) score++;
+            }
+            if (score > arityScore) {
+                arityScore = score;
+                arityBest = candidate;
+            }
+        }
+        if (arityBest != null) return arityBest;
+        if (noArg != null) return noArg;
+        return base.firstConstructor();
+    }
+
+    //a padded argument has to name the base parameter's own type: a bare {} is
+    //ambiguous as soon as the base declares more than one constructor
+    private static String padValue(CParameter p) {
+        if (p == null || p.type == null) return "{}";
+        //a stored parameter type keeps isPointer=false: CParameter.toString()
+        //applies Config.ptr_parameter on a copy at print time, so do the same
+        //here or a reference-typed base parameter pads with a value instead of
+        //a null pointer (IOException(String, Throwable) -> Throwable())
+        CType t2 = p.type.copy();
+        t2.setPointer(Config.ptr_parameter);
+        String t;
+        try {
+            t = t2.toString();
+        }
+        catch (RuntimeException e) {
+            return "{}";
+        }
+        if (t == null || t.isEmpty()) return "{}";
+        //T* cannot be spelled T*() in an expression, and {} alone does not
+        //select an overload, so cast a null pointer to the exact parameter type
+        if (t2.isPointer()) return "static_cast<" + t + ">(nullptr)";
+        return t + "()";
+    }
+
+    private static boolean sameType(CParameter a, CParameter b) {
+        return a.type != null && b.type != null
+                && a.type.realName != null && a.type.realName.equals(b.type.realName);
     }
 
     public void addParam(CParameter param) {
@@ -100,13 +159,18 @@ public class CMethod extends ModifierNode {
         //params
         sb.append("(").append(PrintHelper.joinStr(params, ", ")).append(")");
 
-        if (isOverride) {
-            sb.append(" override");
-        }
         if (isPureVirtual && !isStatic()) {
-            sb.append(" = 0;");
+            if (template.isEmpty()) {
+                sb.append(" = 0;");
+            }
+            else {
+                //no template virtual functions: give the member template a body
+                sb.append(" {");
+                if (type != null && !type.isVoid()) sb.append(" return {};");
+                sb.append(" }");
+            }
         }
-        else if (parent != null && !parent.fromSource && template.isEmpty() && body == null) {
+        else if (parent != null && !parent.fromSource && body == null) {
             //library stubs are header-only: give every declaration a definition
             //so generated code can link without hand-written implementations
             if (inlineBody != null) {

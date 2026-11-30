@@ -23,6 +23,31 @@ public class PreVisitor {
     //patterns are positional, so the binding alone cannot provide this
     public static final Map<String, List<String>> RECORD_COMPONENTS = new HashMap<>();
 
+    //signatures whose Java override cannot be expressed as a C++ override
+    //(unrelated template instantiations); consulted by both header and source
+    //emission so both sides agree on the extra hidden overload parameter
+    private static final Set<String> HIDDEN_OVERRIDES = new HashSet<>();
+
+    public static void clearStatics() {
+        RECORD_COMPONENTS.clear();
+        HIDDEN_OVERRIDES.clear();
+    }
+
+    private static String signatureKey(IMethodBinding binding) {
+        IMethodBinding d = binding.getMethodDeclaration();
+        StringBuilder sb = new StringBuilder();
+        ITypeBinding decl = d.getDeclaringClass();
+        sb.append(decl == null ? "" : decl.getBinaryName()).append('#').append(d.getName()).append('(');
+        for (ITypeBinding p : d.getParameterTypes()) {
+            sb.append(p.getErasure().getQualifiedName()).append(',');
+        }
+        return sb.append(')').toString();
+    }
+
+    public static boolean hidesBase(IMethodBinding binding) {
+        return binding != null && HIDDEN_OVERRIDES.contains(signatureKey(binding));
+    }
+
     public static CClass initType(ITypeBinding binding, CClass cc, CClass outer) {
         if (cc.initialized) return cc;
         cc.isInterface = binding.isInterface();
@@ -98,6 +123,14 @@ public class PreVisitor {
         return cc;
     }
 
+    //simple (unqualified) C++ name of a type, same rule as HeaderWriter.cname
+    static String cname(ITypeBinding binding) {
+        String name = binding.getBinaryName()
+                .replace("$", "_");
+        int i = name.lastIndexOf(".");
+        return name.substring(i + 1);
+    }
+
     public static CMethod visitMethod(IMethodBinding binding, CClass cc) {
         if (cc == null) return null;
         if (!cc.fromSource) {
@@ -115,8 +148,16 @@ public class PreVisitor {
             return method;
         }
         method = new CMethod();
-        //rename C++ keywords in generated declarations (call sites use mapMethodName too)
-        String mappedName = Mapper.instance.mapMethodName(binding.getName());
+        //constructors must be named after their class (HeaderWriter does the same);
+        //mapMethodName on a Java constructor yields e.g. "Kind" with no type
+        String mappedName;
+        if (binding.isConstructor()) {
+            mappedName = cname(binding.getDeclaringClass());
+        }
+        else {
+            //rename C++ keywords in generated declarations (call sites use mapMethodName too)
+            mappedName = Mapper.instance.mapMethodName(binding.getName());
+        }
         CName methodName = new CName(mappedName);
         methodName.originalName = binding.getName();//keep lookup by the original Java name
         method.name = methodName;
@@ -137,7 +178,7 @@ public class PreVisitor {
             //default/private interface methods have a Java body and must stay
             //concrete so implementers can inherit or call them
             boolean pure = Modifier.isAbstract(binding.getModifiers());
-            method.isPureVirtual = Config.useMappers && pure;
+            method.isPureVirtual = pure;
             method.setPublic(true);
             method.setVirtual(pure || !Modifier.isPrivate(binding.getModifiers()));
         }
@@ -157,40 +198,67 @@ public class PreVisitor {
                 method.template.add(new CType(tp.getName(), true));
             }
         }
-        if (!binding.isConstructor() && cc.fromSource){
-            handleVirtual(binding, method);
+        if (!binding.isConstructor()){
+            //stubs need this too: a classpath subclass can override a base method
+            //with a return type C++ cannot express covariantly (e.g. ByteBuffer.array())
+            handleVirtual(binding, method, cc);
         }
 
         cc.addMethod(method);
         return method;
     }
 
-    private static void handleVirtual(IMethodBinding binding, CMethod method) {
-        //walk the whole superclass chain: an override may target a method declared
-        //several levels up, with intermediate classes not redeclaring it.
+    private static void handleVirtual(IMethodBinding binding, CMethod method, CClass cc) {
+        //walk superclasses and interfaces: a Java override may target a
+        //declaration in any supertype, and javac's model types implement
+        //javax.lang.model interfaces
         if (Modifier.isStatic(binding.getModifiers())) return;
-        ITypeBinding superBinding = binding.getDeclaringClass().getSuperclass();
-        boolean found = false;
-        while (superBinding != null) {
+        ITypeBinding declaring = binding.getDeclaringClass();
+        if (declaring == null) return;
+        Set<String> seen = new HashSet<>();
+        java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
+        if (declaring.getSuperclass() != null) todo.add(declaring.getSuperclass());
+        for (ITypeBinding i : declaring.getInterfaces()) todo.add(i);
+        while (!todo.isEmpty()) {
+            ITypeBinding superBinding = todo.removeFirst();
+            if (superBinding == null || !seen.add(superBinding.getQualifiedName())) continue;
             //a mapped supertype (e.g. ArrayList -> std::vector) is not part of the
             //generated C++ hierarchy, so its methods have no CMethod to mark
             Mapper.ClassInfo info = Mapper.instance.findClass(superBinding);
-            if (info != null && info.target != null) {
-                break;
-            }
+            if (info != null && info.target != null) continue;
             for (IMethodBinding superMethod : superBinding.getDeclaredMethods()) {
-                if (binding.isSubsignature(superMethod)) {
-                    found = true;
-                    CMethod superCm = ClassMap.sourceMap.getMethod(superMethod);
-                    if (superCm != null) {
+                if (!binding.isSubsignature(superMethod)) continue;
+                boolean ok = TypeHelper.compatibleReturn(binding.getReturnType(), superMethod.getReturnType());
+                CMethod superCm = ClassMap.sourceMap.getMethod(superMethod);
+                if (superCm != null) {
+                    if (ok) {
                         superCm.setVirtual(true);
+                        method.isOverride = true;
+                    }
+                    else {
+                        //C++ cannot express this covariant return (template
+                        //instantiations and arrays never convert). The base stays
+                        //virtual but must not be pure, and the derived declaration
+                        //hides it instead of overriding it.
+                        superCm.forceConcrete = true;
+                        superCm.isPureVirtual = false;
+                    }
+                }
+                if (!ok) {
+                    //a stub's body is empty, so adopting the base return type is free
+                    //of consequences and keeps the override well formed
+                    if (!cc.fromSource) {
+                        CType baseType = TypeVisitor.fromBinding(superMethod.getReturnType(), cc);
+                        if (baseType != null) method.type = baseType;
+                    }
+                    else {
+                        HIDDEN_OVERRIDES.add(signatureKey(binding));
+                        method.hidesBase = true;
                     }
                 }
             }
-            superBinding = superBinding.getSuperclass();
-        }
-        if (found) {
-            method.isOverride = true;
+            if (superBinding.getSuperclass() != null) todo.add(superBinding.getSuperclass());
+            for (ITypeBinding i : superBinding.getInterfaces()) todo.add(i);
         }
     }
 

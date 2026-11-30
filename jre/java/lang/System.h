@@ -20,6 +20,8 @@ class System {
 
     static long currentTimeMillis();
     static long nanoTime();
+    //identity hash: stable for the lifetime of the object, value irrelevant
+    static long identityHashCode(java::lang::Object* x);
     template <typename T>
     static void arraycopy(std::vector<T>* source, int sourcePos,
             std::vector<T>* destination, int destinationPos, int length) {

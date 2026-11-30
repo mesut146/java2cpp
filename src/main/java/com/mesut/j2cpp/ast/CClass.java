@@ -199,11 +199,20 @@ public class CClass extends CStatement {
         if (all.size() != size) {
             Logger.warn(getType() + "these base types mapped and not printed -> " + all.stream().filter(t -> t.mapped).collect(Collectors.toList()));
         }
+        //everything after the leading superclass slot is an interface edge
+        int superCount = superClass != null && !superClass.mapped ? 1 : 0;
         if (!all.isEmpty()) {
             getScope(all);
             sb.append(": ");
             for (int i = 0; i < all.size(); i++) {
                 sb.append("public ");
+                //JRE mode: an interface edge has to be virtual, otherwise two
+                //paths reaching the same interface (a superclass and a directly
+                //listed one) create a duplicate subobject with no unique final
+                //overrider. Mapper mode keeps the plain stub edge.
+                if (!Config.useMappers && i >= superCount) {
+                    sb.append("virtual ");
+                }
                 //JRE mode: a stub that extends Object must reach it virtually,
                 //otherwise a class mixing it with a generated interface (whose
                 //own Object edge is virtual) has two Object subobjects and an

@@ -73,6 +73,7 @@ java.util.LinkedHashMap
 java.util.LinkedHashSet
 java.util.LinkedList
 java.util.List
+java.util.ListIterator
 java.util.Map
 java.util.Map.Entry
 java.util.Objects
@@ -88,3 +89,4 @@ java.util.StringJoiner
 java.util.TreeMap
 java.util.TreeSet
 java.util.UUID
+javax.annotation.processing.Completion

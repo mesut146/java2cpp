@@ -19,10 +19,13 @@ class Throwable : public virtual Object {
     explicit Throwable(String* message);
     Throwable(String* message, Throwable* cause);
     explicit Throwable(Throwable* cause);
-    String* getMessage();
-    String* getLocalizedMessage();
-    Throwable* getCause();
-    Throwable* initCause(Throwable* cause);
+    //virtual: subclasses in converted sources mark these 'override'
+    //(e.g. Symbol$CompletionFailure), and a non-virtual base declaration
+    //makes 'override' ill-formed
+    virtual String* getMessage();
+    virtual String* getLocalizedMessage();
+    virtual Throwable* getCause();
+    virtual Throwable* initCause(Throwable* cause);
     void addSuppressed(Throwable* t);
     std::vector<Throwable*>* getSuppressed();
     Throwable* fillInStackTrace();

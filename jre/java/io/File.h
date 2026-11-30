@@ -14,6 +14,14 @@ class File : public virtual java::lang::Object {
     std::filesystem::path path_;
     public:
 
+    //platform constants; Java exposes them as static fields
+    inline static wchar_t separatorChar = L'/';
+    inline static wchar_t pathSeparatorChar = L':';
+    inline static java::lang::String* separator =
+            new java::lang::String(new std::string("/"));
+    inline static java::lang::String* pathSeparator =
+            new java::lang::String(new std::string(":"));
+
     explicit File(java::lang::String* path);
     bool exists();
     bool isDirectory();

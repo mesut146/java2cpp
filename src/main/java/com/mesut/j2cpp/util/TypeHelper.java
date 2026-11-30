@@ -25,6 +25,7 @@ public class TypeHelper {
                 "java.lang.Class", "java.lang.Comparable", "java.lang.Iterable",
                 "java.lang.constant.DynamicConstantDesc",
                 "java.util.Iterator", "java.util.Collection", "java.util.List",
+                "java.util.ListIterator",
                 "java.util.Set", "java.util.Queue", "java.util.Deque", "java.util.Optional",
                 "java.util.function.Supplier", "java.util.function.Consumer",
                 "java.util.function.Predicate", "java.util.function.Function",
@@ -80,8 +81,36 @@ public class TypeHelper {
         return result;
     }
 
-    public static String templateLineForNames(List<String> names) {
-        if (names.isEmpty()) return null;
+    //C++ only accepts a covariant return type when the overriding type is a
+    //pointer to a complete class derived from the overridden one. Template
+    //instantiations and arrays never convert, so anything but an identical shape
+    //would make the generated virtual override ill-formed.
+    public static boolean compatibleReturn(ITypeBinding a, ITypeBinding b) {
+        if (a == null || b == null) return true;
+        if (a.isTypeVariable() || b.isTypeVariable() || a.isCapture() || b.isCapture()) return true;
+        if (a.isPrimitive() || b.isPrimitive()) {
+            return a.isPrimitive() && b.isPrimitive() && a.getName().equals(b.getName());
+        }
+        if (a.isArray() || b.isArray()) {
+            return a.isArray() && b.isArray()
+                    && compatibleReturn(a.getElementType(), b.getElementType());
+        }
+        if (a.isParameterizedType() || b.isParameterizedType()) {
+            if (!a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName())) {
+                return false;
+            }
+            ITypeBinding[] aa = a.getTypeArguments();
+            ITypeBinding[] ba = b.getTypeArguments();
+            if (aa.length != ba.length) return false;
+            for (int i = 0; i < aa.length; i++) {
+                if (!compatibleReturn(aa[i], ba[i])) return false;
+            }
+            return true;
+        }
+        return a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName());
+    }
+
+    public static String templateLineForNames(List<String> names) {        if (names.isEmpty()) return null;
         StringBuilder sb = new StringBuilder("template <");
         for (int i = 0; i < names.size(); i++) {
             if (i > 0) sb.append(", ");
