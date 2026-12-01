@@ -81,7 +81,16 @@ public:
     static List<E>* copyOf(Collection<E>* values);
 
     //defined in ArrayList.h, which knows how to build a concrete list
-    List<E>* subList(int from, int to);
+    virtual List<E>* subList(int from, int to);
+
+    //Java List's iterator view; ListIterator is declared later in this header,
+    //so the bodies are only instantiated after the full header is parsed
+    virtual ListIterator<E>* listIterator() { return new ListIterator<E>(this); }
+    virtual ListIterator<E>* listIterator(int index) {
+        ListIterator<E>* iterator = new ListIterator<E>(this);
+        for (int i = 0; i < index && iterator->hasNext(); ++i) iterator->next();
+        return iterator;
+    }
 
     //indexed access used by generic helpers such as String.join
     E operator[](int index) { return get(index); }

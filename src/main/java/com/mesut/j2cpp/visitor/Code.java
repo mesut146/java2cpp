@@ -53,18 +53,10 @@ public class Code {
     String str(ITypeBinding b) {
         if (b.getName().equals("void")) return "void";
         if (b.isTypeVariable()) {
-            if (!Config.useMappers) {
-                //a class type parameter stays a template parameter; only a
-                //method type parameter is erased (JRE methods are not templated)
-                if (b.getDeclaringMethod() != null) {
-                    return TypeHelper.getObjectType().toString();
-                }
-                return b.getName();
-            }
-            if (b.getDeclaringMethod() == null
-                    || (TypeVisitor.keepTypeVars && TypeVisitor.activeTypeVars.contains(b.getName()))) {
-                return b.getName();
-            }
+            //the parameter name is only valid where the emitted declaration has
+            //that template parameter; otherwise Java's erasure applies
+            if (TypeVisitor.inScope(b)) return b.getName();
+            //erased to the leftmost bound; ptr() adds the pointer
             return TypeVisitor.erasedType(b).toString();
         }
 

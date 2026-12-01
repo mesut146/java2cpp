@@ -64,6 +64,10 @@
                     <include>**/*.h</include>
                     <include>**/*.cpp</include>
                 </includes>
+                <excludes>
+                    <!-- the C++-only runtime test suite is not shipped -->
+                    <exclude>tests/**</exclude>
+                </excludes>
             </resource>
         </resources>
         <plugins>

@@ -15,6 +15,11 @@ class HashSet : public Set<E> {
     }
 public:
     HashSet() {}
+    //Java's capacity hints are irrelevant to this implementation
+    explicit HashSet(int initialCapacity) { (void) initialCapacity; }
+    explicit HashSet(Collection<E>* values) {
+        if (values) for (int i = 0; i < values->size(); ++i) add(values->get(i));
+    }
     bool add(E value) override {
         for (E existing : values_) if (same(existing, value)) return false;
         values_.push_back(value);

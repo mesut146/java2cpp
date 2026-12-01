@@ -5,6 +5,7 @@ import com.mesut.j2cpp.cppast.stmt.CBlockStatement;
 import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.util.PrintHelper;
+import org.eclipse.jdt.core.dom.ITypeBinding;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,13 +39,27 @@ public class CMethod extends ModifierNode {
         if (parent == null || parent.superClass == null) return "";
         CClass base = ClassMap.sourceMap.get(parent.superClass);
         //a hand-written JRE base (Exception, RuntimeException, ...) is not in
-        //the class map, so its real constructors are unknown here; forward our
-        //arguments so the matching overload is selected. Object itself has no
-        //such overload, so keep the default construction there.
+        //the class map, so its real constructors are unknown here. The exception
+        //bases expose exactly (), (String), (String, Throwable) and (Throwable),
+        //so only forward an argument list of that shape; anything else (e.g.
+        //AssertionError(Object)) falls back to the default base constructor.
+        //Object itself has no such overload, so keep the default construction.
         if (base == null || JreRuntime.isImplemented(parent.superClass.realName)) {
             boolean jreBase = JreRuntime.isImplemented(parent.superClass.realName);
             if (params.isEmpty() || (jreBase
                     && "java.lang.Object".equals(parent.superClass.realName))) {
+                return "";
+            }
+            if (jreBase) {
+                if (params.size() == 1
+                        && (isStringParam(params.get(0)) || isThrowableParam(params.get(0)))) {
+                    return " : " + parent.superClass + "(" + params.get(0).name.name + ")";
+                }
+                if (params.size() == 2 && isStringParam(params.get(0))
+                        && isThrowableParam(params.get(1))) {
+                    return " : " + parent.superClass + "(" + params.get(0).name.name
+                            + ", " + params.get(1).name.name + ")";
+                }
                 return "";
             }
             StringBuilder forwarded = new StringBuilder(" : ").append(parent.superClass).append("(");
@@ -122,6 +137,22 @@ public class CMethod extends ModifierNode {
     private static boolean sameType(CParameter a, CParameter b) {
         return a.type != null && b.type != null
                 && a.type.realName != null && a.type.realName.equals(b.type.realName);
+    }
+
+    private static boolean isStringParam(CParameter p) {
+        return p != null && p.type != null
+                && "java.lang.String".equals(p.type.realName);
+    }
+
+    //true when the parameter is java.lang.Throwable or one of its subclasses
+    private static boolean isThrowableParam(CParameter p) {
+        if (p == null || p.type == null) return false;
+        ITypeBinding binding = p.type.binding;
+        while (binding != null) {
+            if ("java.lang.Throwable".equals(binding.getQualifiedName())) return true;
+            binding = binding.getSuperclass();
+        }
+        return false;
     }
 
     public void addParam(CParameter param) {

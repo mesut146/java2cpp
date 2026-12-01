@@ -27,6 +27,8 @@ public final class JreRuntime {
             "java/lang/Character.h", "java/lang/String.h", "java/lang/StringBuilder.h",
             "java/lang/StringBuffer.h", "java/lang/Math.h", "java/lang/System.h",
             "java/lang/Comparable.h", "java/lang/Iterable.h",
+            "java/lang/CharSequence.h", "java/io/Serializable.h",
+            "java/lang/constant/Constable.h", "java/lang/constant/ConstantDesc.h",
             "java/lang/Throwable.h", "java/lang/Exception.h",
             "java/lang/RuntimeException.h", "java/lang/IllegalArgumentException.h",
             "java/lang/IllegalStateException.h", "java/lang/Error.h",

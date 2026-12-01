@@ -406,6 +406,9 @@ public class HeaderWriter {
                 if (frag.getInitializer() == null) continue;
                 SourceVisitor scanner = new SourceVisitor(null, null);
                 scanner.binding = binding;
+                //the initializer stays inline in this header, so a container's
+                //element types must be complete here, not just in the .cpp
+                scanner.completeTypeArgs = true;
                 frag.getInitializer().accept(scanner);
                 initIncludes.addAll(scanner.includes);
             }
@@ -830,6 +833,7 @@ public class HeaderWriter {
                 if (frag.getInitializer() == null) continue;
                 SourceVisitor scanner = new SourceVisitor(null, null);
                 scanner.binding = binding;
+                scanner.completeTypeArgs = true;
                 frag.getInitializer().accept(scanner);
                 mappedIncludes.addAll(scanner.includes);
             }
@@ -1014,7 +1018,12 @@ public class HeaderWriter {
                     code.write("constexpr ");
                 }
             }
-            code.write("%s %s", code.ptr(type), name);
+            //a declarator with its own brackets (byte cs[]) is an array type;
+            //the variable binding already reports it, only the AST type node is
+            //the element type
+            CType arrayType = field == null
+                    ? TypeVisitor.declaratorType(frag.getExtraDimensions(), type) : null;
+            code.write("%s %s", arrayType != null ? code.ptrSmart(arrayType) : code.ptr(type), name);
             if (cof) {
                 code.write("();\n");
                 continue;
@@ -1079,7 +1088,7 @@ public class HeaderWriter {
         boolean oldKeep = TypeVisitor.keepTypeVars;
         Set<String> oldVars = TypeVisitor.activeTypeVars;
         TypeVisitor.activeTypeVars = new java.util.HashSet<>();
-        TypeVisitor.keepTypeVars = !methodParams.isEmpty() && Config.useMappers;
+        TypeVisitor.keepTypeVars = !methodParams.isEmpty();
         for (ITypeBinding p : methodParams) {
             TypeVisitor.activeTypeVars.add(p.getName());
         }
@@ -1134,7 +1143,10 @@ public class HeaderWriter {
         //an empty body: calls through the concrete class still resolve, and
         //the erased base no longer makes the whole header ill-formed.
         boolean ownTemplate = methodTemplate != null;
-        if (!hidesBase && !forceConcrete && (abstractMethod || virtualMethod) && !ownTemplate) {
+        //forceConcrete only means "cannot be pure" (a more specific covariant
+        //override hides it somewhere below); it must stay virtual, otherwise a
+        //legal intermediate override (TreeScanner.visitExports) loses its base
+        if (!hidesBase && (abstractMethod || virtualMethod) && !ownTemplate) {
             code.write("virtual ");
         }
         if (!binding.isConstructor()) {
@@ -1151,7 +1163,10 @@ public class HeaderWriter {
             //method binding carries the real array type used by the signature
             ITypeBinding ptype = param.isVarargs() ? binding.getParameterTypes()[i]
                     : param.getType().resolveBinding();
-            String rendered = wildcards.isEmpty() ? code.ptr(ptype)
+            //a declarator with its own brackets (byte cs[]) is an array type
+            CType declared = TypeVisitor.declaratorType(param.getExtraDimensions(), ptype);
+            String rendered = declared != null ? code.ptrSmart(declared)
+                    : wildcards.isEmpty() ? code.ptr(ptype)
                     : code.ptrSmart(TypeVisitor.fromBinding(ptype, null, wildcards));
             code.write("%s %s", rendered, Mapper.instance.mapParamName(param.getName().getIdentifier()));
             if (i < node.parameters().size() - 1) code.write(", ");
@@ -1190,10 +1205,12 @@ public class HeaderWriter {
                 code.write(" = 0;\n");
             }
         }
-        else if (forceConcrete) {
+        else if (forceConcrete && abstractMethod) {
             //the Java method is abstract but a subclass override is not
             //expressible covariantly in C++; give the base an empty body so the
-            //subclass is not forced to (and cannot) override it
+            //subclass is not forced to (and cannot) override it. A method with a
+            //real Java body is defined in the .cpp instead, so it must stay a
+            //plain declaration here.
             if (binding.getReturnType().getName().equals("void")) code.write(" {}\n");
             else code.write(" { return {}; }\n");
         }

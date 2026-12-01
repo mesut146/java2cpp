@@ -19,6 +19,11 @@ class ArrayDeque : public Deque<E> {
 
 public:
     ArrayDeque() {}
+    //Java's capacity hints are irrelevant to this implementation
+    explicit ArrayDeque(int initialCapacity) { (void) initialCapacity; }
+    explicit ArrayDeque(java::util::Collection<E>* values) {
+        if (values) for (int i = 0; i < values->size(); ++i) add(values->get(i));
+    }
 
     bool add(E value) { values_.push_back(value); return true; }
     void add(int index, E value) {

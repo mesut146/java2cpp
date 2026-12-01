@@ -1,6 +1,7 @@
 package com.mesut.j2cpp.visitor;
 
 import com.mesut.j2cpp.Config;
+import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.Logger;
 import com.mesut.j2cpp.StubGenerator;
 import org.eclipse.jdt.core.dom.*;
@@ -40,6 +41,14 @@ final class InstanceCreationEmitter {
         if (binding.isFromSource() && binding.getBinaryName() != null) {
             String header = binding.getBinaryName().replace("$", "_").replace(".", "/") + ".h";
             if (!sv.selfHeaders.contains(header)) sv.includes.add(header);
+        }
+        //a header-inline container instantiation stores its elements by value, so
+        //its element types must be complete before the template is instantiated
+        if (sv.completeTypeArgs && !binding.isFromSource()
+                && JreRuntime.isImplemented(binding.getErasure().getQualifiedName())) {
+            for (ITypeBinding arg : binding.getTypeArguments()) {
+                sv.addCompleteInclude(arg);
+            }
         }
         if (!binding.isFromSource() && Config.writeLibHeader && node.resolveConstructorBinding() != null) {
             StubGenerator.instance.addMethod(node.resolveConstructorBinding());
@@ -101,6 +110,34 @@ final class InstanceCreationEmitter {
                     : sv.cu.getPackage().getName().toString().replace(".", "::");
             String baseType = sv.code.str(binding);
             sv.includes.add("<utility>");
+            //the struct lives at namespace scope, so the enclosing class's
+            //template parameters must be repeated on it; otherwise a member such
+            //as "List<A>* elems" names an undeclared type
+            List<ITypeBinding> anonParams = new ArrayList<>();
+            if (!Config.useMappers && sv.binding != null) {
+                java.util.Set<String> paramNames = new java.util.HashSet<>();
+                for (ITypeBinding c = sv.binding; c != null; c = c.getDeclaringClass()) {
+                    for (ITypeBinding tp : c.getTypeParameters()) {
+                        if (paramNames.add(tp.getName())) anonParams.add(tp);
+                    }
+                }
+            }
+            String anonTemplate = "";
+            String anonArgs = "";
+            if (!anonParams.isEmpty()) {
+                StringBuilder decl = new StringBuilder("template <");
+                StringBuilder args = new StringBuilder("<");
+                for (int i = 0; i < anonParams.size(); i++) {
+                    if (i > 0) {
+                        decl.append(", ");
+                        args.append(", ");
+                    }
+                    decl.append("class ").append(anonParams.get(i).getName());
+                    args.append(anonParams.get(i).getName());
+                }
+                anonTemplate = decl.append(">\n").toString();
+                anonArgs = args.append(">").toString();
+            }
             //collect effectively-final locals captured by the anonymous body
             List<IVariableBinding> captures = sv.collectCaptures(node.getAnonymousClassDeclaration());
             sv.anonCaptures.clear();
@@ -108,17 +145,24 @@ final class InstanceCreationEmitter {
                 sv.anonCaptures.put(captures.get(i), "_cap" + i);
             }
             //render the anonymous class body's methods into the generated subclass
+            boolean savedKeep = TypeVisitor.keepTypeVars;
+            //the struct is emitted at namespace scope: an enclosing *method* type
+            //parameter is not in scope there, so it is erased like the JRE does
+            TypeVisitor.keepTypeVars = false;
             String body = sv.renderAnonyBody(node.getAnonymousClassDeclaration(), binding);
+            TypeVisitor.keepTypeVars = savedKeep;
             sv.anonCaptures.clear();
 
             //anon bodies may reference fields of the enclosing class via _parent_ref
-            boolean needsParent = body.contains(Config.parentName + "->");
+            //the body may name the enclosing instance bare (Outer.this used as a
+            //value), not only through a field access
+            boolean needsParent = body.contains(Config.parentName);
             String enclosing = sv.binding == null ? null : sv.cnameOf(sv.binding);
             if (!ns.isEmpty()) sv.anonyDecls.append("namespace ").append(ns).append(" {\n");
             if (needsParent && enclosing != null) {
                 sv.anonyDecls.append("class ").append(enclosing).append(";\n");
             }
-            sv.anonyDecls.append("struct ").append(name).append(" : public ").append(baseType).append(" {\n");
+            sv.anonyDecls.append(anonTemplate).append("struct ").append(name).append(" : public ").append(baseType).append(" {\n");
             for (int i = 0; i < captures.size(); i++) {
                 IVariableBinding cap = captures.get(i);
                 sv.anonyDecls.append("    ").append(sv.code.ptr(cap.getType())).append(" _cap").append(i).append(";\n");
@@ -147,7 +191,7 @@ final class InstanceCreationEmitter {
             sv.anonyDecls.append(" {}\n").append(body).append("};\n");
             if (!ns.isEmpty()) sv.anonyDecls.append("}\n\n");
             Logger.warn(sv.binding, "anonymous class body generated as " + name);
-            sv.write(direct ? "%s(" : "new %s(", name);
+            sv.write(direct ? "%s(" : "new %s(", name + anonArgs);
             //pass captured values first, followed by base constructor arguments
             for (int i = 0; i < captures.size(); i++) {
                 if (i > 0) sv.write(", ");

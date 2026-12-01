@@ -90,3 +90,7 @@ java.util.TreeMap
 java.util.TreeSet
 java.util.UUID
 javax.annotation.processing.Completion
+java.io.Serializable
+java.lang.CharSequence
+java.lang.constant.Constable
+java.lang.constant.ConstantDesc

@@ -28,7 +28,7 @@ class Throwable : public virtual Object {
     virtual Throwable* initCause(Throwable* cause);
     void addSuppressed(Throwable* t);
     std::vector<Throwable*>* getSuppressed();
-    Throwable* fillInStackTrace();
+    virtual Throwable* fillInStackTrace();
     const char* j2cppClassName() const override;
     String* toString() override;
     void printStackTrace();

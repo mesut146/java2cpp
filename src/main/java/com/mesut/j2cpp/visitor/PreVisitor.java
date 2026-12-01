@@ -182,6 +182,13 @@ public class PreVisitor {
             method.setPublic(true);
             method.setVirtual(pure || !Modifier.isPrivate(binding.getModifiers()));
         }
+        if (!binding.isConstructor() && !Modifier.isStatic(binding.getModifiers())
+                && !Modifier.isPrivate(binding.getModifiers())) {
+            //Java methods are virtual by default. A method first introduced in a
+            //concrete class must still be virtual there, otherwise a deeper
+            //override (e.g. DeferredTypeMap.typeOf) has no virtual base method.
+            method.setVirtual(true);
+        }
 
         for (int i = 0; i < params.size(); i++) {
             method.addParam(new CParameter(params.get(i), new CName("p" + i)));
@@ -204,8 +211,38 @@ public class PreVisitor {
             handleVirtual(binding, method, cc);
         }
 
+        //a Java interface may redeclare a superinterface method with an
+        //identical signature (RecordComponentElement.getEnclosingElement). In
+        //C++ that is a second, non-dominating declaration, and a class
+        //implementing both that interface and a class providing the method has
+        //no unique final overrider; the inherited declaration is enough.
+        if (!cc.fromSource && cc.isInterface && redundantInterfaceMethod(binding)) {
+            return method;
+        }
         cc.addMethod(method);
         return method;
+    }
+
+    private static boolean redundantInterfaceMethod(IMethodBinding binding) {
+        ITypeBinding decl = binding.getDeclaringClass();
+        if (decl == null) return false;
+        java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
+        for (ITypeBinding i : decl.getInterfaces()) todo.add(i);
+        Set<String> seen = new HashSet<>();
+        while (!todo.isEmpty()) {
+            ITypeBinding sup = todo.removeFirst();
+            if (sup == null || !seen.add(sup.getQualifiedName())) continue;
+            for (IMethodBinding m : sup.getDeclaredMethods()) {
+                if (!binding.isSubsignature(m)) continue;
+                //both directions: the C++ declaration must be the same shape
+                if (TypeHelper.compatibleReturn(binding.getReturnType(), m.getReturnType())
+                        && TypeHelper.compatibleReturn(m.getReturnType(), binding.getReturnType())) {
+                    return true;
+                }
+            }
+            for (ITypeBinding i : sup.getInterfaces()) todo.add(i);
+        }
+        return false;
     }
 
     private static void handleVirtual(IMethodBinding binding, CMethod method, CClass cc) {
@@ -219,6 +256,11 @@ public class PreVisitor {
         java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
         if (declaring.getSuperclass() != null) todo.add(declaring.getSuperclass());
         for (ITypeBinding i : declaring.getInterfaces()) todo.add(i);
+        boolean sawOverride = false;
+        //a classpath base only has a generated stub header, and the stub may not
+        //declare every inherited method (varargs/default methods are skipped);
+        //'override' there is unsafe, so it is only emitted for source bases
+        boolean stubBase = false;
         while (!todo.isEmpty()) {
             ITypeBinding superBinding = todo.removeFirst();
             if (superBinding == null || !seen.add(superBinding.getQualifiedName())) continue;
@@ -233,7 +275,11 @@ public class PreVisitor {
                 if (superCm != null) {
                     if (ok) {
                         superCm.setVirtual(true);
-                        method.isOverride = true;
+                        sawOverride = true;
+                        if (superMethod.getDeclaringClass() != null
+                                && !superMethod.getDeclaringClass().isFromSource()) {
+                            stubBase = true;
+                        }
                     }
                     else {
                         //C++ cannot express this covariant return (template
@@ -260,6 +306,7 @@ public class PreVisitor {
             if (superBinding.getSuperclass() != null) todo.add(superBinding.getSuperclass());
             for (ITypeBinding i : superBinding.getInterfaces()) todo.add(i);
         }
+        method.isOverride = sawOverride && !stubBase;
     }
 
     //var binding to field

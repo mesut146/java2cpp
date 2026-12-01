@@ -11,6 +11,8 @@ class ArrayList : public List<E> {
     std::vector<E> values_;
 public:
     ArrayList() {}
+    //Java's capacity hints are irrelevant to this implementation
+    explicit ArrayList(int initialCapacity) { (void) initialCapacity; }
     explicit ArrayList(Collection<E>* values) {
         if (values) {
             for (int i = 0; i < values->size(); ++i) values_.push_back(values->get(i));

@@ -24,6 +24,41 @@ public class TypeVisitor {
     //set while emitting a templated method so its <T> is kept instead of erased
     public static boolean keepTypeVars = false;
     public static Set<String> activeTypeVars = new HashSet<>();
+    //set while emitting a namespace-scope lambda/anonymous struct: such a struct
+    //has neither the class nor the method template parameters in scope, so every
+    //type variable must be erased to its leftmost bound
+    public static boolean suppressTypeVars = false;
+
+    //is a Java type parameter usable as a C++ template name at this point?
+    //true for a class type parameter (inside the class) and for a method type
+    //parameter of a method that is emitted as a member template
+    public static boolean inScope(ITypeBinding binding) {
+        if (binding == null || !binding.isTypeVariable()) return false;
+        if (suppressTypeVars) return false;
+        if (binding.getDeclaringMethod() == null) return true;
+        if (keepTypeVars && activeTypeVars.contains(binding.getName())) return true;
+        //a method type parameter may shadow the class's (static <A> List<A> nil()
+        //inside class List<A>); C++ forbids shadowing a template parameter, so
+        //that parameter is not emitted and the class's parameter of the same
+        //name is used instead. Callers already qualify by the target type
+        //(List<Symbol*>::nil()), which is exactly that class parameter.
+        return shadowedByClassParam(binding) != null;
+    }
+
+    //the class (or enclosing class) type parameter a method type parameter
+    //shadows, or null when the names do not collide
+    public static ITypeBinding shadowedByClassParam(ITypeBinding var) {
+        IMethodBinding method = var == null ? null : var.getDeclaringMethod();
+        if (method == null) return null;
+        ITypeBinding clazz = method.getDeclaringClass();
+        while (clazz != null) {
+            for (ITypeBinding p : clazz.getTypeParameters()) {
+                if (p.getName().equals(var.getName())) return p;
+            }
+            clazz = clazz.getDeclaringClass();
+        }
+        return null;
+    }
 
     //collects wildcard type arguments in method signatures and gives each a
     //generated template parameter name so C++ can deduce the actual element type
@@ -120,6 +155,14 @@ public class TypeVisitor {
         }
     }
 
+    //Java allows the array brackets on the variable name (byte cs[]); JDT then
+    //reports the type as the element type and the dimensions on the declarator
+    public static CType declaratorType(int dimensions, ITypeBinding resolved) {
+        if (dimensions == 0) return null;
+        CType elem = resolved == null ? TypeHelper.getObjectType() : fromBinding(resolved);
+        return ArrayHelper.makeArrayType(elem.copy(), dimensions);
+    }
+
     //raw erasure of a type variable / wildcard: leftmost bound without type args
     public static CType erasedType(ITypeBinding binding) {
         ITypeBinding erasure = binding == null ? null : binding.getErasure();
@@ -165,21 +208,18 @@ public class TypeVisitor {
 
         CType type;
         if (binding.isTypeVariable()) {//<T>
-            //a bare class type parameter must stay a template name (JRE mode does
-            //not template methods, but the parameter still needs a name); a
-            //method type variable is erased to its leftmost bound unless the
-            //method is emitted as a member template
-            if (!Config.useMappers || binding.getDeclaringMethod() == null
-                    || (keepTypeVars && activeTypeVars.contains(binding.getName()))) {
-                //class type parameter, stub mode, or an in-scope method template
+            //a type parameter is kept as the C++ template name only where that
+            //parameter is really in scope (see inScope); everywhere else Java's
+            //erasure applies: the leftmost bound as a raw type
+            if (inScope(binding)) {
                 CType t = new CType(binding.getName());
                 t.isTemplate = true;
                 t.isPointer = false;
                 return t;
             }
             //method type parameter: Java erases it to its leftmost bound. Use a
-            //raw type; expanding the bound's type arguments would recurse forever
-            //for self-referential bounds such as <T extends Comparable<T>>.
+            //raw type; expanding the bound's own type arguments would recurse
+            //forever for self-referential bounds such as <T extends Comparable<T>>
             return Mapper.instance.mapType(erasedType(binding), cc);
         }
         else {

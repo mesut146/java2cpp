@@ -10,11 +10,10 @@
 #include "jre/java/util/stream/Stream.h"
 #include <string>
 #include <vector>
-#include "lib/java/io/Serializable.h"
+#include "jre/java/io/Serializable.h"
 #include "jre/java/lang/Comparable.h"
-#include "lib/java/lang/CharSequence.h"
-#include "lib/java/lang/constant/Constable.h"
-#include "lib/java/lang/constant/ConstantDesc.h"
+#include "jre/java/lang/CharSequence.h"
+#include "jre/java/lang/constant/ConstantDesc.h"
 #include "jre/java/lang/Object.h"
 
 namespace java{ namespace util { class Locale; } }
@@ -24,7 +23,6 @@ namespace lang{
 
 class String : public virtual Object, public java::io::Serializable,
         public Comparable<String*>, public CharSequence,
-        public java::lang::constant::Constable,
         public java::lang::constant::ConstantDesc {
     std::u16string value_;
 
@@ -38,9 +36,11 @@ class String : public virtual Object, public java::io::Serializable,
     explicit String(std::vector<char>* bytes);
     String(std::vector<char>* bytes, const std::string* enc);
     explicit String(const std::string* s);
-    int length();
-    bool isEmpty();
-    wchar_t charAt(int i);
+    int length() override;
+    bool isEmpty() override;
+    wchar_t charAt(int i) override;
+    int codePointAt(int index);
+    CharSequence* subSequence(int begin, int end) override { return substring(begin, end); }
     std::string* utf8();
     String* toString() override;
     bool equals(Object* o) override;

@@ -25,6 +25,11 @@ bool java::lang::Character::isLetter(wchar_t c) {
     return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c > 127;
 }
 bool java::lang::Character::isLetterOrDigit(wchar_t c) { return isLetter(c) || isDigit(c); }
+bool java::lang::Character::isJavaIdentifierStart(int c) {
+    return isLetter(static_cast<wchar_t>(c)) || c == '_' || c == '$';
+}bool java::lang::Character::isJavaIdentifierPart(int c) {
+    return isJavaIdentifierStart(c) || isDigit(static_cast<wchar_t>(c));
+}
 bool java::lang::Character::isAlphabetic(wchar_t c) { return isLetter(c); }
 bool java::lang::Character::isUpperCase(wchar_t c) { return c >= u'A' && c <= u'Z'; }
 bool java::lang::Character::isLowerCase(wchar_t c) { return c >= u'a' && c <= u'z'; }

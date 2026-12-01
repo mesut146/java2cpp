@@ -58,6 +58,18 @@ wchar_t java::lang::String::charAt(int i) {
     return (i >= 0 && i < static_cast<int>(value_.size()))
     ? static_cast<wchar_t>(value_[i]) : 0;
 }
+int java::lang::String::codePointAt(int index) {
+    if (index < 0 || index >= static_cast<int>(value_.size())) return 0;
+    uint32_t cp = value_[index];
+    //combine a UTF-16 surrogate pair like the JVM does
+    if (cp >= 0xD800 && cp <= 0xDBFF && index + 1 < static_cast<int>(value_.size())) {
+        uint32_t low = value_[index + 1];
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+            return static_cast<int>(0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00));
+        }
+    }
+    return static_cast<int>(cp);
+}
 std::string* java::lang::String::utf8() {
     std::string out;
     for (size_t i = 0; i < value_.size(); ++i) {

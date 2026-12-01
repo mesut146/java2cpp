@@ -47,6 +47,10 @@ public class SourceVisitor extends ASTVisitor {
     SwitchStatement switchNode;
     String switchEndLabel;
     boolean emitThrowTemporary;
+    //set while scanning a header's inline field initializers: a JRE container
+    //instantiated there stores its elements by value, so the element types must
+    //be complete in the header too (a forward declaration is not enough)
+    boolean completeTypeArgs;
     //new-expression lowering, extracted for readability
     final InstanceCreationEmitter creations = new InstanceCreationEmitter(this);
     StringBuilder anonyDecls = new StringBuilder();
@@ -225,6 +229,14 @@ public class SourceVisitor extends ASTVisitor {
                 if (n.resolveBinding() instanceof IVariableBinding) local.add((IVariableBinding) n.resolveBinding());
                 return true;
             }
+
+            //a catch parameter, an enhanced-for variable or a lambda parameter
+            //is declared inside the body, so it is not an outer capture
+            @Override
+            public boolean visit(SingleVariableDeclaration n) {
+                if (n.resolveBinding() instanceof IVariableBinding) local.add((IVariableBinding) n.resolveBinding());
+                return true;
+            }
         });
         List<IVariableBinding> captures = new ArrayList<>();
         Set<IVariableBinding> seen = new HashSet<>();
@@ -256,6 +268,12 @@ public class SourceVisitor extends ASTVisitor {
         td.accept(new ASTVisitor() {
             @Override
             public boolean visit(VariableDeclarationFragment n) {
+                if (n.resolveBinding() instanceof IVariableBinding) local.add((IVariableBinding) n.resolveBinding());
+                return true;
+            }
+
+            @Override
+            public boolean visit(SingleVariableDeclaration n) {
                 if (n.resolveBinding() instanceof IVariableBinding) local.add((IVariableBinding) n.resolveBinding());
                 return true;
             }
@@ -332,9 +350,13 @@ public class SourceVisitor extends ASTVisitor {
                 init = code.toString();
             }
             code = saved;
+            //the variable binding already includes brackets on the name
+            //(byte cs[]); only an AST type node needs the extra dimensions
+            CType arrayType = field == null
+                    ? TypeVisitor.declaratorType(frag.getExtraDimensions(), type) : null;
             out.append("    ");
             if (isStatic) out.append("static ");
-            out.append(code.ptr(type)).append(" ")
+            out.append(arrayType != null ? code.ptrSmart(arrayType) : code.ptr(type)).append(" ")
                     .append(Mapper.instance.mapFieldName(frag.getName().getIdentifier(), cls));
             if (init != null) out.append(" = ").append(init);
             out.append(";\n");
@@ -343,11 +365,16 @@ public class SourceVisitor extends ASTVisitor {
     }
 
     private void writeParams(MethodDeclaration md) {
+        IMethodBinding method = md.resolveBinding();
         for (int i = 0; i < md.parameters().size(); i++) {
             SingleVariableDeclaration param = (SingleVariableDeclaration) md.parameters().get(i);
             if (i > 0) write(", ");
-            ITypeBinding ptype = param.getType().resolveBinding();
-            write("%s %s", code.ptr(ptype),
+            //a varargs parameter's AST type is the element type, and a
+            //declarator may carry its own array brackets (byte cs[])
+            ITypeBinding ptype = param.isVarargs() && method != null
+                    ? method.getParameterTypes()[i] : param.getType().resolveBinding();
+            CType arrayType = TypeVisitor.declaratorType(param.getExtraDimensions(), ptype);
+            write("%s %s", arrayType != null ? code.ptrSmart(arrayType) : code.ptr(ptype),
                     Mapper.instance.mapParamName(param.getName().getIdentifier()));
         }
     }
@@ -412,6 +439,19 @@ public class SourceVisitor extends ASTVisitor {
     //render the method bodies declared inside an anonymous class as C++ method
     //definitions on the generated subclass. Captured locals are rewritten to the
     //corresponding generated fields (see anonCaptures).
+    //a namespace-scope struct has no enclosing template parameters, so type
+    //variables in its members must be erased to their leftmost bound
+    private String renderWithoutTypeVars(java.util.function.Supplier<String> render) {
+        boolean saved = TypeVisitor.suppressTypeVars;
+        if (!Config.useMappers) TypeVisitor.suppressTypeVars = true;
+        try {
+            return render.get();
+        }
+        finally {
+            TypeVisitor.suppressTypeVars = saved;
+        }
+    }
+
     String renderAnonyBody(AnonymousClassDeclaration anon, ITypeBinding base) {
         StringBuilder out = new StringBuilder();
         ITypeBinding savedBinding = binding;
@@ -651,7 +691,8 @@ public class SourceVisitor extends ASTVisitor {
             if (c.getAnonymousClassDeclaration() == null) continue;
             hasBodies = true;
             String sub = cls + "_" + c.getName();
-            String body = renderAnonyBody(c.getAnonymousClassDeclaration(), binding);
+            String body = renderWithoutTypeVars(
+                    () -> renderAnonyBody(c.getAnonymousClassDeclaration(), binding));
             code.line("struct %s : public %s {\n", sub, cls);
             code.line("    template <typename... Args> %s(Args&&... args) : %s(std::forward<Args>(args)...) {}\n",
                     sub, cls);
@@ -855,7 +896,7 @@ public class SourceVisitor extends ASTVisitor {
         boolean oldKeep = TypeVisitor.keepTypeVars;
         Set<String> oldVars = TypeVisitor.activeTypeVars;
         TypeVisitor.activeTypeVars = new HashSet<>();
-        TypeVisitor.keepTypeVars = !methodParams.isEmpty() && Config.useMappers;
+        TypeVisitor.keepTypeVars = !methodParams.isEmpty();
         for (ITypeBinding p : methodParams) {
             TypeVisitor.activeTypeVars.add(p.getName());
         }
@@ -898,7 +939,10 @@ public class SourceVisitor extends ASTVisitor {
             SingleVariableDeclaration param = (SingleVariableDeclaration) node.parameters().get(i);
             ITypeBinding ptype = param.isVarargs() ? b.getParameterTypes()[i]
                     : param.getType().resolveBinding();
-            String rendered = wildcards.isEmpty() ? code.ptr(ptype)
+            //a declarator with its own brackets (byte cs[]) is an array type
+            CType declared = TypeVisitor.declaratorType(param.getExtraDimensions(), ptype);
+            String rendered = declared != null ? code.ptrSmart(declared)
+                    : wildcards.isEmpty() ? code.ptr(ptype)
                     : code.ptrSmart(TypeVisitor.fromBinding(ptype, null, wildcards));
             code.write("%s %s", rendered, Mapper.instance.mapParamName(param.getName().getIdentifier()));
             if (i < node.parameters().size() - 1) code.write(", ");
@@ -1039,12 +1083,12 @@ public class SourceVisitor extends ASTVisitor {
         localCaptures = captures;
         localParent = false;
         localEnclosing = enclosing;
-        String body = renderTypeBody(td);
+        String body = renderWithoutTypeVars(() -> renderTypeBody(td));
         boolean needsParent = body.contains(Config.parentName + "->");
         if (needsParent) {
             //re-render so explicit constructors also take the enclosing instance
             localParent = true;
-            body = renderTypeBody(td);
+            body = renderWithoutTypeVars(() -> renderTypeBody(td));
         }
         localCaptures = new ArrayList<>();
         localParent = false;
@@ -1118,6 +1162,40 @@ public class SourceVisitor extends ASTVisitor {
         localClasses.put(type.getBinaryName(), new LocalClass(name, captures, needsParent));
         Logger.warn(this.binding, "local class generated as " + name);
         return false;
+    }
+
+    //naming a static member (constant, enum constant) requires the declaring
+    //class to be complete, so its header must be included; a source class is
+    //otherwise only forward declared
+    void addStaticOwnerInclude(ITypeBinding owner) {
+        if (Config.useMappers) return;//mapper output keeps its include set
+        if (owner == null || owner.isTypeVariable()) return;
+        if (binding != null && owner.getQualifiedName() != null
+                && owner.getQualifiedName().equals(binding.getQualifiedName())) return;
+        addTypeInclude(owner);
+    }
+
+    //include the *definition* of a type, source or stub alike; used where a
+    //forward declaration is not enough (template element stored by value)
+    void addCompleteInclude(ITypeBinding type) {
+        if (type == null || type.isPrimitive()) return;
+        if (type.isArray()) {
+            addCompleteInclude(type.getElementType());
+            return;
+        }
+        if (type.isParameterizedType()) {
+            addCompleteInclude(type.getErasure());
+            return;
+        }
+        if (type.isTypeVariable() || type.isCapture() || type.isWildcardType()) return;
+        if (type.isAnnotation() || type.isLocal() || type.isAnonymous()) return;
+        if (type.isFromSource() && type.getBinaryName() != null) {
+            String header = type.getBinaryName().replace("$", "_").replace(".", "/") + ".h";
+            if (!selfHeaders.contains(header)) includes.add(header);
+        }
+        else {
+            addLibInclude(type);
+        }
     }
 
     void addTypeInclude(ITypeBinding type) {
@@ -1276,6 +1354,12 @@ public class SourceVisitor extends ASTVisitor {
     @Override
     public boolean visit(TypeLiteral node) {
         ITypeBinding type = node.getType().resolveBinding();
+        addClassLiteralInclude();
+        emitClassLiteral(type, type);
+        return false;
+    }
+
+    private void addClassLiteralInclude() {
         CType cls = Mapper.instance.mapType(TypeHelper.getClassType(), null);
         if (cls.mapped) {
             //mapper mode: the runtime Class lives in its helper header
@@ -1285,12 +1369,27 @@ public class SourceVisitor extends ASTVisitor {
             //JRE mode: the hand-written java.lang.Class template
             includes.add(JreRuntime.headerPath("java.lang.Class"));
         }
+    }
+
+    //render a class literal; the template argument is taken from the context
+    //(target/parameter type) when available, because java.lang.Class<T> only
+    //stores the name and unrelated instantiations cannot convert in C++
+    private void emitClassLiteral(ITypeBinding literalType, ITypeBinding argument) {
+        CType cls = Mapper.instance.mapType(TypeHelper.getClassType(), null);
+        String rendered;
+        if (!Config.useMappers && argument != null && !argument.isWildcardType()
+                && !"void".equals(argument.getName())) {
+            rendered = code.ptr(argument);
+        }
+        else {
+            //mapper mode, wildcard or void.class: the erased argument
+            rendered = "java::lang::Object*";
+        }
         //reflect on the binary name so nested classes match getClass().getName()
-        String name = type == null ? node.getType().toString()
-                : (type.getBinaryName() != null ? type.getBinaryName() : type.getQualifiedName());
-        //the runtime Class is a template; raw uses still need the erased arg
-        write("%s<java::lang::Object*>::forName(\"%s\")", cls, name);
-        return false;
+        String name = literalType == null ? "java.lang.Object"
+                : (literalType.getBinaryName() != null ? literalType.getBinaryName()
+                : literalType.getQualifiedName());
+        write("%s<%s>::forName(\"%s\")", cls, rendered, name);
     }
 
     @Override
@@ -1489,11 +1588,15 @@ public class SourceVisitor extends ASTVisitor {
             code.line("return true;");
             return false;
         }
+        //C++ cannot bind an instanceof pattern variable inside an expression,
+        //so declare it in a block around the return like the if/while path does
+        int hoisted = patterns.hoist(node.getExpression());
         code.line("return ");
         if (node.getExpression() != null) {
             writeValue(node.getExpression(), currentMethod == null ? null : currentMethod.getReturnType());
         }
         code.write(";");
+        if (hoisted > 0) code.line("}");
         return false;
     }
 
@@ -1918,20 +2021,67 @@ public class SourceVisitor extends ASTVisitor {
         }
         write("[&]() -> %s {\n", switchExprType);
         if (typePats.isEmpty()) {
-            //plain switch expression
-            write("switch(");
-            node.getExpression().accept(this);
-            write(") {\n");
-            for (Object o : node.statements()) {
-                Statement s = (Statement) o;
-                if (s instanceof SwitchCase) {
-                    SwitchCase c = (SwitchCase) s;
-                    if (c.isDefault()) code.line("default:");
-                    else code.line("case %s:", caseExpr(c, node.getExpression().resolveTypeBinding()));
+            ITypeBinding selector = node.getExpression().resolveTypeBinding();
+            //a C++ switch needs an integer; enum and String selectors compare
+            //the case constants instead
+            boolean intLike = selector == null || selector.isPrimitive()
+                    || (Config.useMappers && TypeVisitor.fromBinding(selector).isPrim());
+            if (intLike) {
+                //plain switch expression
+                write("switch(");
+                node.getExpression().accept(this);
+                write(") {\n");
+                for (Object o : node.statements()) {
+                    Statement s = (Statement) o;
+                    if (s instanceof SwitchCase) {
+                        SwitchCase c = (SwitchCase) s;
+                        if (c.isDefault()) code.line("default:");
+                        else code.line("case %s:", caseExpr(c, selector));
+                    }
+                    else s.accept(this);
                 }
-                else s.accept(this);
+                code.line("}");
             }
-            code.line("}");
+            else {
+                //non-integer selector: if/else over the case constants, merging
+                //consecutive labels so colon-style fall-through still works
+                String sel = "sw" + forVarCnt++;
+                write("auto %s = ", sel);
+                node.getExpression().accept(this);
+                write(";\n");
+                boolean first = true;
+                List<Expression> pending = new ArrayList<>();
+                SwitchCase defaultCase = null;
+                for (Object o : node.statements()) {
+                    if (!(o instanceof SwitchCase)) continue;
+                    SwitchCase c = (SwitchCase) o;
+                    List<Statement> arm = switchArmStatements(node, c);
+                    if (c.isDefault()) {
+                        if (!arm.isEmpty()) defaultCase = c;
+                        continue;
+                    }
+                    if (arm.isEmpty()) {
+                        pending.addAll(c.expressions());
+                        continue;
+                    }
+                    List<Expression> labels = new ArrayList<>(pending);
+                    labels.addAll(c.expressions());
+                    pending.clear();
+                    write("%s (", first ? "if" : "else if");
+                    writeSwitchCondition(sel, selector, labels);
+                    write(") { ");
+                    for (Statement st : arm) emitSwitchArmStatement(st);
+                    write(" }\n");
+                    first = false;
+                }
+                if (defaultCase != null) {
+                    write("%s { ", first ? "if (true)" : "else");
+                    for (Statement st : switchArmStatements(node, defaultCase)) {
+                        emitSwitchArmStatement(st);
+                    }
+                    write(" }\n");
+                }
+            }
         }
         else {
             //type-pattern switch: emit if/else chain with dynamic_cast bindings
@@ -1988,14 +2138,50 @@ public class SourceVisitor extends ASTVisitor {
         List<Statement> stmts = (List<Statement>) sw.statements();
         int idx = stmts.indexOf(target);
         for (int i = idx + 1; i < stmts.size() && !(stmts.get(i) instanceof SwitchCase); i++) {
-            Statement s = stmts.get(i);
-            if (s instanceof YieldStatement) {
-                write("return ");
-                Expression e = ((YieldStatement) s).getExpression();
-                if (e != null) e.accept(this);
-                write("; ");
+            emitSwitchArmStatement(stmts.get(i));
+        }
+    }
+
+    private void emitSwitchArmStatement(Statement s) {
+        if (s instanceof YieldStatement) {
+            write("return ");
+            Expression e = ((YieldStatement) s).getExpression();
+            if (e != null) e.accept(this);
+            write("; ");
+        }
+        else s.accept(this);
+    }
+
+    //statements of one case arm; empty when the label falls through
+    private List<Statement> switchArmStatements(SwitchExpression sw, SwitchCase target) {
+        List<Statement> stmts = (List<Statement>) sw.statements();
+        List<Statement> arm = new ArrayList<>();
+        int idx = stmts.indexOf(target);
+        for (int i = idx + 1; i < stmts.size() && !(stmts.get(i) instanceof SwitchCase); i++) {
+            arm.add(stmts.get(i));
+        }
+        return arm;
+    }
+
+    //comparison that selects a case of a non-integer switch
+    private void writeSwitchCondition(String sel, ITypeBinding selector,
+            List<Expression> labels) {
+        for (int i = 0; i < labels.size(); i++) {
+            Expression ex = labels.get(i);
+            if (i > 0) write(" || ");
+            if (selector != null && selector.isEnum()) {
+                write("%s == %s", sel, caseExpr(ex.toString(), selector));
             }
-            else s.accept(this);
+            else if (selector != null
+                    && "java.lang.String".equals(selector.getQualifiedName())) {
+                write("%s->equals(", sel);
+                ex.accept(this);
+                write(")");
+            }
+            else {
+                //a boxed numeric selector compares its unboxed value
+                write("*%s == %s", sel, caseExpr(ex.toString(), selector));
+            }
         }
     }
 
@@ -2196,15 +2382,18 @@ public class SourceVisitor extends ASTVisitor {
         ITypeBinding type = node.getType().resolveBinding();
         for (VariableDeclarationFragment frag : (List<VariableDeclarationFragment>) node.fragments()) {
             String name = Mapper.instance.mapParamName(frag.getName().getIdentifier());
+            //a declarator with its own brackets (byte cs[]) is an array type
+            CType arrayType = TypeVisitor.declaratorType(frag.getExtraDimensions(), type);
+            String rendered = arrayType != null ? code.ptrSmart(arrayType) : code.ptr(type);
             if (frag.getInitializer() == null) {
-                code.line("%s %s;", code.ptr(type), name);
+                code.line("%s %s;", rendered, name);
             }
             else {
-                if (Config.use_auto && type.equals(frag.getInitializer().resolveTypeBinding())) {
+                if (arrayType == null && Config.use_auto && type.equals(frag.getInitializer().resolveTypeBinding())) {
                     code.line("auto %s = ", name);
                 }
                 else {
-                    code.line("%s %s = ", code.ptr(type), name);
+                    code.line("%s %s = ", rendered, name);
                 }
                 emitInitializer(frag.getInitializer(), type);
                 write(";");
@@ -2231,7 +2420,14 @@ public class SourceVisitor extends ASTVisitor {
                 auto = false;
             }
         }
-        String typeStr = code.ptr(type);
+        //a declarator with its own brackets (byte cs[]) is an array type
+        CType arrayType = null;
+        for (VariableDeclarationFragment frag : frags) {
+            CType declared = TypeVisitor.declaratorType(frag.getExtraDimensions(), type);
+            if (declared != null) arrayType = declared;
+        }
+        if (arrayType != null) auto = false;
+        String typeStr = arrayType != null ? code.ptrSmart(arrayType) : code.ptr(type);
         boolean pointer = typeStr.endsWith("*");
         for (int idx = 0; idx < frags.size(); idx++) {
             VariableDeclarationFragment frag = frags.get(idx);
@@ -2252,6 +2448,14 @@ public class SourceVisitor extends ASTVisitor {
         return false;
     }
 
+    //a field is renamed when its name collides with a method of its declaring
+    //class; the access has to resolve the name with that same class, not with
+    //the class the access happens to appear in
+    CName mapAccessedField(IVariableBinding field, String name) {
+        ITypeBinding owner = field == null ? null : field.getDeclaringClass();
+        return Mapper.instance.mapFieldName(name, owner == null ? this.binding : owner);
+    }
+
     @Override
     public boolean visit(FieldAccess node) {
         IVariableBinding binding = node.resolveFieldBinding();
@@ -2263,7 +2467,7 @@ public class SourceVisitor extends ASTVisitor {
         if (typeBinding == null) {
             Logger.logBinding(this.binding, node.toString());
             scope.accept(this);
-            write("->%s", Mapper.instance.mapFieldName(node.getName().getIdentifier(), this.binding));
+            write("->%s", mapAccessedField(binding, node.getName().getIdentifier()));
             return false;
         }
         else if (typeBinding.isArray() && node.getName().getIdentifier().equals("length")) {
@@ -2275,12 +2479,12 @@ public class SourceVisitor extends ASTVisitor {
         if (binding.isEnumConstant() || Modifier.isStatic(binding.getModifiers())) {
             if (writeMappedField(binding)) return false;
             scope.accept(this);
-            write("::%s", Mapper.instance.mapFieldName(node.getName().getIdentifier(), this.binding));
+            write("::%s", mapAccessedField(binding, node.getName().getIdentifier()));
             return false;
         }
 
         scope.accept(this);
-        write("->%s", Mapper.instance.mapFieldName(node.getName().getIdentifier(), this.binding));
+        write("->%s", mapAccessedField(binding, node.getName().getIdentifier()));
         return false;
     }
 
@@ -2394,6 +2598,9 @@ public class SourceVisitor extends ASTVisitor {
         String ns = packageNamespace();
         String createdType = constructionType(created, iface, sam.getReturnType());
 
+        //the struct is emitted at namespace scope: no enclosing template
+        boolean savedSuppress = TypeVisitor.suppressTypeVars;
+        if (!Config.useMappers) TypeVisitor.suppressTypeVars = true;
         StringBuilder decl = new StringBuilder();
         if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
         decl.append("struct ").append(name).append(" : public ")
@@ -2415,6 +2622,7 @@ public class SourceVisitor extends ASTVisitor {
         decl.append(");\n    }\n};\n");
         if (!ns.isEmpty()) decl.append("}\n");
         decl.append("\n");
+        TypeVisitor.suppressTypeVars = savedSuppress;
         anonyDecls.append(decl);
         write("new %s()", name);
         return false;
@@ -2449,7 +2657,7 @@ public class SourceVisitor extends ASTVisitor {
 
     private String packageNamespace() {
         if (cu == null || cu.getPackage() == null) return "";
-        return cu.getPackage().getName().toString().replace('.', ':');
+        return cu.getPackage().getName().toString().replace(".", "::");
     }
 
     //bindText/bindType are non-null for a captured receiver (instance::method)
@@ -2478,6 +2686,9 @@ public class SourceVisitor extends ASTVisitor {
         boolean samVoid = "void".equals(sam.getReturnType().getName());
         String ns = packageNamespace();
 
+        //the struct is emitted at namespace scope: no enclosing template
+        boolean savedSuppress = TypeVisitor.suppressTypeVars;
+        if (!Config.useMappers) TypeVisitor.suppressTypeVars = true;
         StringBuilder decl = new StringBuilder();
         if (!ns.isEmpty()) decl.append("namespace ").append(ns).append(" {\n");
         decl.append("struct ").append(name).append(" : public ")
@@ -2518,6 +2729,7 @@ public class SourceVisitor extends ASTVisitor {
         decl.append("    }\n};\n");
         if (!ns.isEmpty()) decl.append("}\n");
         decl.append("\n");
+        TypeVisitor.suppressTypeVars = savedSuppress;
         anonyDecls.append(decl);
         if (bound) write("new %s(%s)", name, bindText);
         else write("new %s()", name);
@@ -2796,6 +3008,16 @@ public class SourceVisitor extends ASTVisitor {
             return;
         }
         ITypeBinding exprType = e.resolveTypeBinding();
+        //Class<T> only stores the name, so a class literal can adopt the type
+        //argument of the target (declared variable, parameter or return type)
+        if (e instanceof TypeLiteral && target.isParameterizedType()
+                && "java.lang.Class".equals(target.getErasure().getQualifiedName())) {
+            ITypeBinding[] arguments = target.getTypeArguments();
+            addClassLiteralInclude();
+            emitClassLiteral(((TypeLiteral) e).getType().resolveBinding(),
+                    arguments.length == 1 ? arguments[0] : null);
+            return;
+        }
         if (exprType != null && exprType.isPrimitive()
                 && "java.lang.Object".equals(target.getQualifiedName())) {
             //a primitive assigned to Object must box to its real Java wrapper,
@@ -3456,6 +3678,8 @@ public class SourceVisitor extends ASTVisitor {
     //(Optional.of(String) -> Optional<String*>).
     private void writeStaticDeclaringType(IMethodBinding binding) {
         ITypeBinding decl = binding.getDeclaringClass();
+        //calling a static member needs the declaring class to be complete
+        addStaticOwnerInclude(decl);
         if (Config.useMappers || decl == null) {
             code.write(decl);
             return;
@@ -3541,6 +3765,11 @@ public class SourceVisitor extends ASTVisitor {
             write(name.toString());
             return false;
         }
+        //a statically imported field used bare (UTF_8) declares itself in the
+        //stub header only through this reference
+        if (binding instanceof IVariableBinding && Config.writeLibHeader) {
+            StubGenerator.instance.addField((IVariableBinding) binding);
+        }
         if (binding.getKind() != IBinding.VARIABLE) {
             //type names can appear as expression qualifiers (e.g. Integer.MAX_VALUE)
             write(name.toString());
@@ -3572,7 +3801,7 @@ public class SourceVisitor extends ASTVisitor {
         }
 
         if (variableBinding.isField()) {
-            name = Mapper.instance.mapFieldName(name.name, this.binding);
+            name = mapAccessedField(variableBinding, name.name);
             if (isStatic) {
                 if (writeMappedField(variableBinding)) return false;
                 boolean asMethod = Config.static_field_cofui
@@ -3583,6 +3812,7 @@ public class SourceVisitor extends ASTVisitor {
                         //interface fields are emitted inline (inline static), so
                         //they are plain fields, not construct-on-first-use accessors
                         && !onType.isInterface();
+                addStaticOwnerInclude(onType);
                 write("%s::%s%s", onType, name.toString(), asMethod ? "()" : "");
             }
             else if (inLambdaBody && lambdaParent != null && onType != null
@@ -3653,11 +3883,14 @@ public class SourceVisitor extends ASTVisitor {
         if (isStatic) {
             IVariableBinding variableBinding = (IVariableBinding) binding;
             if (writeMappedField(variableBinding)) return false;
-            CName mapped = Mapper.instance.mapFieldName(name, this.binding);
+            CName mapped = mapAccessedField(variableBinding, name);
             if (Config.static_field_cofui && Modifier.isFinal(binding.getModifiers()) && !variableBinding.getType().isPrimitive()
                     && !variableBinding.isEnumConstant() && typeBinding.isFromSource()
                     //interface fields are inline static, i.e. plain fields
                     && !typeBinding.isInterface()) {
+                //the construct-on-first-use accessor is a static member of the
+                //declaring class, which must therefore be complete here
+                addStaticOwnerInclude(typeBinding);
                 write("%s::%s()", typeBinding, mapped);
                 return false;
             }
@@ -3672,6 +3905,7 @@ public class SourceVisitor extends ASTVisitor {
                         return false;
                     }
                 }
+                addStaticOwnerInclude(typeBinding);
                 write("%s::%s", typeBinding, mapped);
                 return false;
             }
@@ -3680,7 +3914,7 @@ public class SourceVisitor extends ASTVisitor {
         if (binding.getKind() == IBinding.VARIABLE) {
             IVariableBinding variableBinding = (IVariableBinding) binding;
             if (variableBinding.isField()) {
-                CName mapped = Mapper.instance.mapFieldName(name, this.binding);
+                CName mapped = mapAccessedField(variableBinding, name);
                 node.getQualifier().accept(this);
                 write("->%s", mapped);
                 return false;

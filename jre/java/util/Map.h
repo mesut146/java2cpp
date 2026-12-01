@@ -303,6 +303,12 @@ template <typename K, typename V>
 class HashMap : public MapImpl<K, V> {
 public:
     HashMap() : MapImpl<K, V>() {}
+    //Java's capacity hints are irrelevant to this implementation
+    explicit HashMap(int initialCapacity) : MapImpl<K, V>() { (void) initialCapacity; }
+    HashMap(int initialCapacity, float loadFactor) : MapImpl<K, V>() {
+        (void) initialCapacity;
+        (void) loadFactor;
+    }
 };
 
 template <typename K, typename V>

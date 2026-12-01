@@ -31,6 +31,9 @@ class Character : public virtual Object, public Comparable<Character*> {
     static bool isDigit(wchar_t c);
     static bool isLetter(wchar_t c);
     static bool isLetterOrDigit(wchar_t c);
+    //Java's identifier tests take a code point; the ASCII subset is enough here
+    static bool isJavaIdentifierStart(int c);
+    static bool isJavaIdentifierPart(int c);
     static bool isAlphabetic(wchar_t c);
     static bool isUpperCase(wchar_t c);
     static bool isLowerCase(wchar_t c);
