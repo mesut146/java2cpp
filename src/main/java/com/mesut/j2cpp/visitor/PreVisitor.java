@@ -318,8 +318,11 @@ public class PreVisitor {
                 }
                 if (!ok) {
                     //a stub's body is empty, so adopting the base return type is free
-                    //of consequences and keeps the override well formed
-                    if (!cc.fromSource) {
+                    //of consequences and keeps the override well formed. The base
+                    //declaration must be reachable: a hidden (HIDE_PARAM) overload
+                    //is a different C++ signature and adoption would create an
+                    //exact duplicate of it in the derived class.
+                    if (!cc.fromSource && !hidesBase(superMethod)) {
                         CType baseType = TypeVisitor.fromBinding(superMethod.getReturnType(), cc);
                         if (baseType != null) method.type = baseType;
                     }
