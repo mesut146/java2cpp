@@ -134,6 +134,24 @@ Matcher* java::util::regex::Matcher::reset(java::lang::String* input) {
     return this;
 }
 Matcher* java::util::regex::Matcher::reset() { return reset(nullptr); }
+bool java::util::regex::Matcher::find(int start) {
+    if (start < 0 || static_cast<size_t>(start) > input_.size()) {
+        found_ = false;
+        return false;
+    }
+    pos_ = static_cast<size_t>(start);
+    return find();
+}
+java::lang::String* java::util::regex::Matcher::quoteReplacement(java::lang::String* s) {
+    std::string out;
+    if (s) {
+        for (char c : *s->utf8()) {
+            if (c == '\\' || c == '$') out += '\\';
+            out += c;
+        }
+    }
+    return new java::lang::String(new std::string(out));
+}
 
 }//namespace regex
 }//namespace util

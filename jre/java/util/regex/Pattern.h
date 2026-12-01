@@ -47,6 +47,7 @@ class Matcher : public virtual java::lang::Object {
 
     Matcher(const std::string& input, const std::regex& regex);
     bool find();
+    bool find(int start);
     bool matches();
     bool lookingAt();
     java::lang::String* group();
@@ -58,6 +59,8 @@ class Matcher : public virtual java::lang::Object {
     java::lang::String* replaceFirst(java::lang::String* replacement);
     Matcher* reset(java::lang::String* input);
     Matcher* reset();
+    //java.util.regex.Matcher.quoteReplacement: escapes backslash and dollar
+    static java::lang::String* quoteReplacement(java::lang::String* s);
 };
 
 inline Matcher* Pattern::matcher(java::lang::String* input) {
