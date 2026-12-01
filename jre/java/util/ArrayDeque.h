@@ -127,6 +127,7 @@ public:
         for (int i = size() - 1; i >= 0; --i) if (same(values_[i], value)) return i;
         return -1;
     }
+    using java::util::Collection<E>::toArray;
     std::vector<E>* toArray(std::vector<E>* target) override {
         std::vector<E>* result = target ? target : new std::vector<E>();
         *result = values_;

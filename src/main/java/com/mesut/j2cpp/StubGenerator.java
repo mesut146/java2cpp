@@ -10,6 +10,7 @@ import com.mesut.j2cpp.ast.CType;
 import com.mesut.j2cpp.map.ClassMap;
 import com.mesut.j2cpp.map.Mapper;
 import com.mesut.j2cpp.util.ForwardDeclarator;
+import com.mesut.j2cpp.util.TypeHelper;
 import com.mesut.j2cpp.visitor.PreVisitor;
 import com.mesut.j2cpp.visitor.TypeVisitor;
 import org.eclipse.jdt.core.dom.IMethodBinding;
@@ -65,8 +66,53 @@ public class StubGenerator {
             PreVisitor.initType(binding, cc, null);
             if (!Config.useMappers) {
                 ensureWrapperMembers(binding, cc);
+                if (binding.isEnum() && !binding.isFromSource()) {
+                    ensureEnumMembers(cc);
+                }
             }
         }
+    }
+
+    //the implicit members of java.lang.Enum are not in the class file, so a
+    //stub enum that javac source calls toString()/equals()/ordinal() on would
+    //not compile without them
+    private void ensureEnumMembers(CClass cc) {
+        CType strPtr = TypeHelper.getStringType();
+        strPtr = Mapper.instance.mapType(strPtr, cc);
+        strPtr = strPtr.copy();
+        strPtr.setPointer(Config.ptr_method);
+        strPtr.scope = cc.scope;
+        CType objPtr = TypeHelper.getObjectType();
+        objPtr = Mapper.instance.mapType(objPtr, cc);
+        objPtr = objPtr.copy();
+        objPtr.setPointer(Config.ptr_method);
+        objPtr.scope = cc.scope;
+        addEnumMember(cc, "toString", strPtr, "{ return {}; }", true);
+        addEnumMember(cc, "name", strPtr, "{ return {}; }", false);
+        addEnumMember(cc, "ordinal", new CType("int"), "{ return 0; }", false);
+        addEnumMember(cc, "hashCode", new CType("int"), "{ return 0; }", true);
+        CMethod equals = addEnumMember(cc, "equals", new CType("bool"),
+                "{ return this == o; }", true);
+        if (equals != null) {
+            equals.addParam(new CParameter(objPtr, new CName("o")));
+        }
+    }
+
+    private CMethod addEnumMember(CClass cc, String name, CType type, String body, boolean virtual) {
+        for (CMethod m : cc.methods) {
+            if (m.name != null && m.name.is(name) && !m.isCons) {
+                if (m.inlineBody == null && !m.isStatic()) m.inlineBody = body;
+                return null;
+            }
+        }
+        CMethod m = new CMethod();
+        m.name = new CName(name);
+        m.type = type;
+        m.setPublic(true);
+        m.inlineBody = body;
+        if (virtual) m.setVirtual(true);
+        cc.addMethod(m);
+        return m;
     }
 
     private void registerTypeArg(ITypeBinding binding) {
@@ -216,10 +262,15 @@ public class StubGenerator {
             if (base == null) continue;
             if (JreRuntime.isImplemented(base.realName)) {
                 out.add(JreRuntime.headerPath(base.realName));
-                continue;
             }
-            String path = IncludeList.getHeaderPath(base);
-            if (path != null) out.add("lib/" + path);
+            else {
+                String path = IncludeList.getHeaderPath(base);
+                if (path != null) out.add("lib/" + path);
+            }
+            //the base's own type arguments must be included too: hand-written
+            //JRE types are never forward-declared (Callable<Boolean> in a stub
+            //base list would not compile without Boolean.h)
+            for (CType arg : base.typeNames) collectJreIncludes(arg, out);
         }
     }
 

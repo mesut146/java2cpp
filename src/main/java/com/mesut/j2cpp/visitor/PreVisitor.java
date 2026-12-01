@@ -71,6 +71,13 @@ public class PreVisitor {
                 cc.setSuper(TypeVisitor.fromBinding(binding.getSuperclass()));
                 StubGenerator.instance.addType(binding.getSuperclass());
             }
+            else if (!Config.useMappers && !binding.isFromSource()) {
+                //stub enums cannot carry the JRE Enum<Object*> base (their
+                //constants are plain statics), but they still need an Object
+                //base so equals(Object*) call sites convert; source enums get
+                //the same edge in HeaderWriter
+                cc.setSuper(TypeHelper.getObjectType());
+            }
         }
         else if (binding.isInterface() && !Config.useMappers && !binding.isFromSource()
                 && cc.superClass == null) {

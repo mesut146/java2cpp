@@ -85,7 +85,7 @@ public class Tier1MapperTest {
         assertTrue("Arrays.sort not mapped:\n" + gen, gen.contains("std::sort(arr->begin()"));
         assertTrue("String.repeat not mapped:\n" + gen, gen.contains("CppHelper::repeat("));
         assertTrue("String.join not mapped:\n" + gen, gen.contains("CppHelper::join("));
-        assertTrue("array initializer not wrapped:\n" + gen, gen.contains("arrays::from({5, 4, 3})"));
+        assertTrue("array initializer not wrapped:\n" + gen, gen.contains("arrays::from<int>({5, 4, 3})"));
 
         CppTestSupport.compile(out, compiler, "src/t1/T1.cpp", MAIN, "t1_test")
                 .assertOk("t1");

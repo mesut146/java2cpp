@@ -3423,6 +3423,12 @@ public class SourceVisitor extends ASTVisitor {
                 for (int i = 1; i < dims && leaf != null; i++) leaf = leaf.getElementType();
                 write("arrays::from%d<%s>(", dims, code.ptr(leaf));
             }
+            else if (type != null && type.isArray() && type.getElementType() != null) {
+                //name the element type: a Java initializer may hold subclass
+                //pointers ({new Diamond(...), ...} for a base[]), which C++
+                //template argument deduction cannot unify
+                write("arrays::from<%s>(", code.ptr(type.getElementType()));
+            }
             else {
                 write("arrays::from(");
             }

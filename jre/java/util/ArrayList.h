@@ -75,6 +75,7 @@ public:
         return -1;
     }
     bool contains(java::lang::Object* value) override { return indexOf(value) >= 0; }
+    using java::util::Collection<E>::toArray;
     std::vector<E>* toArray(std::vector<E>* target) override {
         std::vector<E>* result = target ? target : new std::vector<E>();
         *result = values_;

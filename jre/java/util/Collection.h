@@ -153,6 +153,13 @@ public:
         return result;
     }
 
+    //Java's Collection.toArray(): an Object[] whatever the element type
+    virtual std::vector<java::lang::Object*>* toArray() {
+        std::vector<java::lang::Object*>* result = new std::vector<java::lang::Object*>();
+        for (int i = 0; i < size(); ++i) result->push_back(get(i));
+        return result;
+    }
+
     //JVM AbstractCollection.toString(): "[e1, e2, ...]"
     java::lang::String* toString() override {
         std::string out = "[";
