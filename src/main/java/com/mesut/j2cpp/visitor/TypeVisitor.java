@@ -197,6 +197,15 @@ public class TypeVisitor {
                     binding.getDimensions());
         }
         if (binding.isWildcardType()) {
+            //a wildcard bounded by a class type parameter keeps that parameter:
+            //erasing it to the bound's erased form (AbstractNode<Object*,Object*>)
+            //would make every derived override, which names its own type
+            //(Collection<Derived*>), a distinct C++ template instantiation and
+            //therefore an invalid covariant return
+            ITypeBinding bound = binding.getBound();
+            if (bound != null && bound.isTypeVariable() && inScope(bound)) {
+                return fromBinding0(bound, cc, erased);
+            }
             return Mapper.instance.mapType(erasedType(binding), cc);
         }
         if (binding.isPrimitive()) {
