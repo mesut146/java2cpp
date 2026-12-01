@@ -51,6 +51,11 @@ java::lang::String::String(std::vector<char>* bytes) {
     if (bytes) value_ = fromUtf8(std::string(bytes->begin(), bytes->end()));
 }
 java::lang::String::String(std::vector<char>* bytes, const std::string* enc) { (void)enc; if (bytes) value_ = fromUtf8(std::string(bytes->begin(), bytes->end())); }
+java::lang::String::String(std::vector<wchar_t>* chars, int offset, int count) {
+    if (!chars) return;
+    for (int i = offset; i >= 0 && i < offset + count && i < static_cast<int>(chars->size()); ++i)
+        appendCodePoint(value_, static_cast<uint32_t>((*chars)[i]));
+}
 java::lang::String::String(const std::string* s) { if (s) value_ = fromUtf8(*s); }
 int java::lang::String::length() { return static_cast<int>(value_.size()); }
 bool java::lang::String::isEmpty() { return value_.empty(); }
@@ -170,6 +175,15 @@ int java::lang::String::indexOf(wchar_t c) {
 int java::lang::String::indexOf(String* s) {
     if (!s) return -1;
     auto pos = value_.find(s->value_);
+    return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
+}
+int java::lang::String::indexOf(wchar_t c, int fromIndex) {
+    auto pos = value_.find(static_cast<char16_t>(c), fromIndex < 0 ? 0 : fromIndex);
+    return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
+}
+int java::lang::String::indexOf(String* s, int fromIndex) {
+    if (!s) return -1;
+    auto pos = value_.find(s->value_, fromIndex < 0 ? 0 : fromIndex);
     return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
 }
 int java::lang::String::lastIndexOf(wchar_t c) {

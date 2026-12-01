@@ -33,6 +33,7 @@ class String : public virtual Object, public java::io::Serializable,
     String();
     String(String* other);
     explicit String(std::vector<wchar_t>* chars);
+    String(std::vector<wchar_t>* chars, int offset, int count);
     explicit String(std::vector<char>* bytes);
     String(std::vector<char>* bytes, const std::string* enc);
     explicit String(const std::string* s);
@@ -59,6 +60,8 @@ class String : public virtual Object, public java::io::Serializable,
     bool endsWith(String* suffix);
     int indexOf(wchar_t c);
     int indexOf(String* s);
+    int indexOf(wchar_t c, int fromIndex);
+    int indexOf(String* s, int fromIndex);
     int lastIndexOf(wchar_t c);
     int lastIndexOf(String* s);
     std::vector<wchar_t>* toCharArray();

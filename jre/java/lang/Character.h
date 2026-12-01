@@ -39,6 +39,10 @@ class Character : public virtual Object, public Comparable<Character*> {
     static bool isLowerCase(wchar_t c);
     static bool isWhitespace(wchar_t c);
     static bool isSpaceChar(wchar_t c);
+    //code point tests used by the javac sources
+    static bool isHighSurrogate(int c);
+    static bool isLowSurrogate(int c);
+    static bool isDefined(int c);
     static wchar_t toUpperCase(wchar_t c);
     static wchar_t toLowerCase(wchar_t c);
     static int digit(wchar_t c, int radix);

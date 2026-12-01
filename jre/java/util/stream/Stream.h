@@ -7,6 +7,12 @@
 #include "jre/java/util/List.h"
 
 namespace java{
+namespace lang{
+class String;//only used as a pointer; including String.h here would cycle
+}
+}
+
+namespace java{
 namespace util{
 namespace stream{
 
@@ -24,6 +30,10 @@ public:
         if (values) values_ = *values;
     }
     explicit Stream(T value) : hasOne_(true), one_(value) {}
+
+    //java.util.stream.Stream.of(T) and Stream.of(T[]); arrays arrive as vectors
+    static Stream<T>* of(T value) { return new Stream<T>(value); }
+    static Stream<T>* of(std::vector<T>* values) { return new Stream<T>(values); }
 
     template <typename Predicate>
     Stream<T>* filter(Predicate* predicate) {
@@ -103,8 +113,12 @@ public:
 };
 
 //Collectors.toList() placeholder used as the argument of Stream.collect().
+//collect() ignores the collector and materialises a List, which the generated
+//code then narrows with dynamic_cast where Java would have produced a Set.
 struct Collectors {
     static void* toList() { return nullptr; }
+    static void* toSet() { return nullptr; }
+    static void* joining(java::lang::String* delimiter) { (void)delimiter; return nullptr; }
 };
 
 }//namespace stream

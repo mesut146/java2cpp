@@ -55,6 +55,22 @@ int java::lang::Character::getNumericValue(wchar_t c) {
     int v = digit(c, 36);
     return v >= 0 ? v : -1;
 }
+bool java::lang::Character::isHighSurrogate(int c) {
+    return c >= 0xD800 && c <= 0xDBFF;
+}
+bool java::lang::Character::isLowSurrogate(int c) {
+    return c >= 0xDC00 && c <= 0xDFFF;
+}
+bool java::lang::Character::isDefined(int c) {
+    //the surrogates, the noncharacters and the sentinel ranges are undefined;
+    //everything else is treated as assigned, which is enough for the sources
+    //that call this (identifier printing)
+    if (c < 0 || c > 0x10FFFF) return false;
+    if (c >= 0xD800 && c <= 0xDFFF) return false;
+    if (c >= 0xFDD0 && c <= 0xFDEF) return false;
+    if ((c & 0xFFFE) == 0xFFFE) return false;
+    return true;
+}
 wchar_t java::lang::Character::MAX_VALUE = 65535;
 wchar_t java::lang::Character::MIN_VALUE = 0;
 
