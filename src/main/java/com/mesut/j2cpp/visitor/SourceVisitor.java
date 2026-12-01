@@ -3427,7 +3427,19 @@ public class SourceVisitor extends ASTVisitor {
                 //name the element type: a Java initializer may hold subclass
                 //pointers ({new Diamond(...), ...} for a base[]), which C++
                 //template argument deduction cannot unify
-                write("arrays::from<%s>(", code.ptr(type.getElementType()));
+                ITypeBinding elem = type.getElementType();
+                if (elem.getTypeArguments().length == 0
+                        && node.getParent() instanceof VariableDeclarationFragment) {
+                    //a raw creation (new StatementAnalyzer[]{...}) erases the
+                    //arguments; the declared field type keeps them
+                    IVariableBinding var =
+                            ((VariableDeclarationFragment) node.getParent()).resolveBinding();
+                    if (var != null && var.getType().isArray()) {
+                        ITypeBinding declared = var.getType().getElementType();
+                        if (declared.getTypeArguments().length > 0) elem = declared;
+                    }
+                }
+                write("arrays::from<%s>(", code.ptr(elem));
             }
             else {
                 write("arrays::from(");
@@ -3748,7 +3760,10 @@ public class SourceVisitor extends ASTVisitor {
         if (parent == null) {
             return null;
         }
-        if (parent.equals(target)) {
+        if (parent.equals(target) || parent.isSubTypeCompatible(target)) {
+            //the method may be declared by a base of the enclosing class
+            //(TreeTranslator.translate called from a nested class of a
+            //TreeTranslator subclass); C++ finds it through the parent edge
             //keep the plain "_parent_ref" rendering when the chain starts at this
             if (base instanceof CName && "this".equals(((CName) base).name)) {
                 return new CName(Config.parentName);

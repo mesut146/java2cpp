@@ -39,6 +39,11 @@ final class LambdaEmitter {
             return;
         }
         sv.addTypeInclude(iface);
+        //the struct is emitted at namespace scope: enclosing method type
+        //parameters are not in scope there, so the SAM signature must be
+        //rendered with them erased (Function<S,R> -> Function<Object*,X*>)
+        boolean savedSup = TypeVisitor.suppressTypeVars;
+        if (!Config.useMappers) TypeVisitor.suppressTypeVars = true;
         String name = nextName();
         List<IVariableBinding> captures = sv.collectLambdaCaptures(node);
         sv.anonCaptures.clear();
@@ -124,15 +129,55 @@ final class LambdaEmitter {
         String ret = voidBody ? "void" : sv.code.ptr(sam.getReturnType());
         decl.append("    ").append(ret).append(" ")
                 .append(Mapper.instance.mapMethodName(sam.getName())).append("(");
-        ITypeBinding[] samParams = sam.getParameterTypes();
+        //the interface's own method binding carries the substituted parameter
+        //types; the generic method binding would name foreign type parameters.
+        //Only substitute when the SAM still carries unresolvable parameters
+        //(a method type variable like 'S'); the plain binding is exact otherwise
+        IMethodBinding subst = sam;
+        boolean needSubst = false;
+        for (ITypeBinding pt : sam.getParameterTypes()) {
+            if (pt.isWildcardType() || pt.isCapture() || pt.isTypeVariable()) needSubst = true;
+        }
+        if (needSubst) {
+            for (IMethodBinding m : iface.getDeclaredMethods()) {
+                if (m.isSubsignature(sam)
+                        && m.getParameterTypes().length == sam.getParameterTypes().length) {
+                    subst = m;
+                    break;
+                }
+            }
+        }
+        ITypeBinding[] samParams = subst.getParameterTypes();
+        StringBuilder prelude = new StringBuilder();
         for (int i = 0; i < node.parameters().size(); i++) {
             VariableDeclaration p = (VariableDeclaration) node.parameters().get(i);
             if (i > 0) decl.append(", ");
             ITypeBinding ptype = i < samParams.length ? samParams[i] : null;
-            decl.append(ptype == null ? "auto" : sv.code.ptr(ptype)).append(" ")
-                    .append(Mapper.instance.mapParamName(p.getName().getIdentifier()));
+            String rendered = ptype == null ? "auto" : sv.code.ptr(ptype);
+            String pname = Mapper.instance.mapParamName(p.getName().getIdentifier());
+            //the body was rendered against the type Java inferred for the
+            //parameter; when the C++ signature must erase it (wildcard/capture),
+            //declare the Java type inside the body from the erased argument
+            IBinding pb = p.getName().resolveBinding();
+            ITypeBinding nat = pb instanceof IVariableBinding
+                    ? ((IVariableBinding) pb).getType() : ptype;
+            String natural = null;
+            if (ptype != null && nat != null && !nat.isTypeVariable()
+                    && !nat.isCapture() && !nat.isWildcardType()) {
+                natural = sv.code.ptr(nat);
+            }
+            if (natural != null && !natural.equals(rendered) && !"auto".equals(rendered)) {
+                decl.append(rendered).append(" p").append(i);
+                //Object is a virtual base, so a static downcast would not compile
+                prelude.append("    ").append(natural).append(" ").append(pname)
+                        .append(" = dynamic_cast<").append(natural).append(">(p")
+                        .append(i).append(");\n");
+            }
+            else {
+                decl.append(rendered).append(" ").append(pname);
+            }
         }
-        decl.append(") {\n").append(body).append("\n    }\n};\n");
+        decl.append(") {\n").append(prelude).append(body).append("\n    }\n};\n");
         if (!ns.isEmpty()) decl.append("}\n");
         decl.append("\n");
         sv.anonyDecls.append(decl);
@@ -147,5 +192,6 @@ final class LambdaEmitter {
             sv.write("this");
         }
         sv.write(")");
+        TypeVisitor.suppressTypeVars = savedSup;
     }
 }
