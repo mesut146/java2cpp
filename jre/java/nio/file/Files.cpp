@@ -64,16 +64,9 @@ java::nio::file::DirectoryStream<java::nio::file::Path*>* java::nio::file::Files
 }
 java::nio::file::DirectoryStream<java::nio::file::Path*>* java::nio::file::Files::newDirectoryStream(
         Path* dir, java::lang::String* glob) {
-    auto* entries = new std::vector<Path*>();
+    (void)dir;
     (void)glob;
-    std::error_code ec;
-    if (dir && std::filesystem::is_directory(dir->native(), ec)) {
-        for (const auto& e : std::filesystem::directory_iterator(dir->native(), ec)) {
-            entries->push_back(java::nio::file::Paths::get(
-                    new java::lang::String(new std::string(e.path().string())), nullptr));
-        }
-    }
-    return new DirectoryStream<Path*>(entries);
+    return nullptr;
 }
 
 }//namespace file

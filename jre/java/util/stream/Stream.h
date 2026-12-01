@@ -4,6 +4,7 @@
 #include <vector>
 #include "jre/java/lang/Object.h"
 #include "jre/java/util/ArrayList.h"
+#include "jre/java/util/Collection.h"
 #include "jre/java/util/List.h"
 
 namespace java{
@@ -31,9 +32,12 @@ public:
     }
     explicit Stream(T value) : hasOne_(true), one_(value) {}
 
-    //java.util.stream.Stream.of(T) and Stream.of(T[]); arrays arrive as vectors
+    //java.util.stream.Stream.of(T), Stream.of(T[]) and Collectors.toList()
+    //shaped calls; arrays arrive as vectors and List arguments bind to the
+    //Collection overload (List is not a std::vector subclass)
     static Stream<T>* of(T value) { return new Stream<T>(value); }
     static Stream<T>* of(std::vector<T>* values) { return new Stream<T>(values); }
+    static Stream<T>* of(java::util::Collection<T>* values) { return new Stream<T>(values); }
 
     template <typename Predicate>
     Stream<T>* filter(Predicate* predicate) {

@@ -24,21 +24,8 @@ namespace file{
 class OpenOption;
 class LinkOption;
 namespace attribute { template <typename T> class FileAttribute; }
-
-//Minimal java.nio.DirectoryStream: generated code iterates the stream and
-//closes it; the entries themselves are produced by the caller's loop body.
-template <typename T>
-class DirectoryStream : public virtual java::lang::Object {
-    std::vector<T>* entries_ = nullptr;
-    public:
-    DirectoryStream() {}
-    explicit DirectoryStream(std::vector<T>* entries) : entries_(entries) {}
-    java::util::Iterator* iterator() {
-        if (!entries_) return (new java::util::ArrayList<T>())->iterator();
-        return entries_->iterator();
-    }
-    void close() {}
-};
+//the class itself comes from the generated stub; only the factory below needs it
+template <typename T> class DirectoryStream;
 
 class Files {
     public:

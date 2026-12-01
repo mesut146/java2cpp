@@ -3428,15 +3428,18 @@ public class SourceVisitor extends ASTVisitor {
                 //pointers ({new Diamond(...), ...} for a base[]), which C++
                 //template argument deduction cannot unify
                 ITypeBinding elem = type.getElementType();
-                if (elem.getTypeArguments().length == 0
-                        && node.getParent() instanceof VariableDeclarationFragment) {
+                if (elem.getTypeArguments().length == 0) {
                     //a raw creation (new StatementAnalyzer[]{...}) erases the
                     //arguments; the declared field type keeps them
-                    IVariableBinding var =
-                            ((VariableDeclarationFragment) node.getParent()).resolveBinding();
-                    if (var != null && var.getType().isArray()) {
-                        ITypeBinding declared = var.getType().getElementType();
-                        if (declared.getTypeArguments().length > 0) elem = declared;
+                    ASTNode owner = node.getParent();
+                    if (owner instanceof ArrayCreation) owner = owner.getParent();
+                    if (owner instanceof VariableDeclarationFragment) {
+                        IVariableBinding var =
+                                ((VariableDeclarationFragment) owner).resolveBinding();
+                        if (var != null && var.getType().isArray()) {
+                            ITypeBinding declared = var.getType().getElementType();
+                            if (declared.getTypeArguments().length > 0) elem = declared;
+                        }
                     }
                 }
                 write("arrays::from<%s>(", code.ptr(elem));

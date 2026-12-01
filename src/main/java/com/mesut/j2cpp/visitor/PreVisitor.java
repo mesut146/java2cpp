@@ -208,7 +208,10 @@ public class PreVisitor {
                     break;
                 }
             }
-            if (!shadow) {
+            //a parameter type that erases the variable away (StreamSupport
+            //.stream's Spliterator<T> renders as Spliterator<Object*>) would
+            //leave the template parameter undeducible at every call site
+            if (!shadow && mentionsTypeVar(binding, tp.getName())) {
                 method.template.add(new CType(tp.getName(), true));
             }
         }
@@ -250,6 +253,22 @@ public class PreVisitor {
             for (ITypeBinding i : sup.getInterfaces()) todo.add(i);
         }
         return false;
+    }
+
+    //the rendered C++ signature must mention the method's own type parameter
+    //for it to be usable in a template header: an erased parameter type
+    //(StreamSupport.stream's Spliterator<T> renders as Spliterator<Object*>)
+    //would leave the parameter undeducible at every call site
+    private static boolean mentionsTypeVar(IMethodBinding binding, String name) {
+        StringBuilder sb = new StringBuilder(binding.getName());
+        sb.append('(');
+        ITypeBinding[] params = binding.getParameterTypes();
+        for (int i = 0; i < params.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(TypeVisitor.fromBinding(params[i]).toString());
+        }
+        sb.append(')');
+        return sb.toString().contains(name);
     }
 
     private static void handleVirtual(IMethodBinding binding, CMethod method, CClass cc) {
