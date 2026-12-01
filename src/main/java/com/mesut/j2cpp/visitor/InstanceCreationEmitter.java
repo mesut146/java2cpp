@@ -158,9 +158,31 @@ final class InstanceCreationEmitter {
             //value), not only through a field access
             boolean needsParent = body.contains(Config.parentName);
             String enclosing = sv.binding == null ? null : sv.cnameOf(sv.binding);
+            //a generic enclosing class is a C++ template: the parent pointer and
+            //its forward declaration must carry the parameter list
+            String parentType = enclosing;
+            String parentFwd = enclosing == null ? "" : "class " + enclosing + ";\n";
+            if (enclosing != null && !Config.useMappers
+                    && sv.binding.getTypeParameters().length > 0) {
+                StringBuilder decl = new StringBuilder("template <");
+                StringBuilder argsB = new StringBuilder("<");
+                ITypeBinding[] tps = sv.binding.getTypeParameters();
+                for (int i = 0; i < tps.length; i++) {
+                    if (i > 0) {
+                        decl.append(", ");
+                        argsB.append(", ");
+                    }
+                    decl.append("class ").append(tps[i].getName());
+                    argsB.append(tps[i].getName());
+                }
+                decl.append(">\n");
+                argsB.append(">");
+                parentType = enclosing + argsB;
+                parentFwd = decl + "class " + enclosing + ";\n";
+            }
             if (!ns.isEmpty()) sv.anonyDecls.append("namespace ").append(ns).append(" {\n");
             if (needsParent && enclosing != null) {
-                sv.anonyDecls.append("class ").append(enclosing).append(";\n");
+                sv.anonyDecls.append(parentFwd);
             }
             sv.anonyDecls.append(anonTemplate).append("struct ").append(name).append(" : public ").append(baseType).append(" {\n");
             for (int i = 0; i < captures.size(); i++) {
@@ -168,7 +190,7 @@ final class InstanceCreationEmitter {
                 sv.anonyDecls.append("    ").append(sv.code.ptr(cap.getType())).append(" _cap").append(i).append(";\n");
             }
             if (needsParent && enclosing != null) {
-                sv.anonyDecls.append("    ").append(enclosing).append("* ").append(Config.parentName).append(";\n");
+                sv.anonyDecls.append("    ").append(parentType).append("* ").append(Config.parentName).append(";\n");
             }
             sv.anonyDecls.append("    template <typename... Args> ").append(name).append("(");
             for (int i = 0; i < captures.size(); i++) {
@@ -177,7 +199,7 @@ final class InstanceCreationEmitter {
             }
             if (needsParent && enclosing != null) {
                 if (!captures.isEmpty()) sv.anonyDecls.append(", ");
-                sv.anonyDecls.append(enclosing).append("* ").append(Config.parentName);
+                sv.anonyDecls.append(parentType).append("* ").append(Config.parentName);
             }
             if (!captures.isEmpty() || needsParent) sv.anonyDecls.append(", ");
             sv.anonyDecls.append("Args&&... args) : ").append(baseType)
