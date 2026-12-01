@@ -491,53 +491,57 @@ public class SourceVisitor extends ASTVisitor {
     }
 
     //the return type of a method declared in an anonymous class body must
-    //render exactly like the base method it overrides: JDT may resolve the
-    //override to a substituted type (Class<S> -> Class<DocLint*>) while the base
-    //declaration in the stub header erases it (Class<Object*>); the two C++
-    //instantiations are unrelated, so C++ would reject the override. Render the
-    //base declaration the way its header does and adopt that text when it
-    //differs from the body's own declaration
+    //render exactly like the base method it overrides. JDT resolves the override
+    //to the instantiated type (Class<DocLint>) while the base template declares
+    //the parameter form (Class<S>); both render the same once the instantiation
+    //is applied, so look the base method up in the substituted hierarchy. Types
+    //are rendered with type variables erased: the anonymous struct sits at
+    //namespace scope and cannot name the base's template parameters
     private String adoptedReturnType(IMethodBinding mb, ITypeBinding base) {
         Code scratch = new Code();
-        String mine = scratch.ptr(mb.getReturnType());
-        if (base == null) return mine;
-        java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
-        Set<String> seen = new HashSet<>();
-        //'base' is the type named in the creation (the superclass/interface),
-        //so its own methods are part of the hierarchy to search
-        todo.add(base);
-        while (!todo.isEmpty()) {
-            ITypeBinding sup = todo.removeFirst();
-            if (sup == null || !seen.add(sup.getErasure().getQualifiedName())) continue;
-            ITypeBinding erasure = sup.getErasure();
-            //a generated stub header declares its members unsubstituted (a bare
-            //'S get()' stays 'S'), while a converted class and a hand-written jre
-            //header are real templates whose members the base instantiation
-            //determines (Supplier<DocLint>::get() is DocLint)
-            boolean stub = !erasure.isFromSource()
-                    && !JreRuntime.isImplemented(erasure.getQualifiedName());
-            ITypeBinding decl = stub ? erasure : sup;
-            //rendering the declaration (no suppression) reproduces the header
-            //text for both cases
-            boolean saved = TypeVisitor.suppressTypeVars;
-            TypeVisitor.suppressTypeVars = false;
-            try {
-                for (IMethodBinding m : decl.getDeclaredMethods()) {
+        boolean saved = TypeVisitor.suppressTypeVars;
+        TypeVisitor.suppressTypeVars = true;
+        try {
+            ITypeBinding chosen = mb.getReturnType();
+            String mine = scratch.ptr(chosen);
+            if (base == null) return mine;
+            java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
+            Set<String> seen = new HashSet<>();
+            //'base' is the type named in the creation (the superclass/interface),
+            //so its own methods are part of the hierarchy to search
+            todo.add(base);
+            while (!todo.isEmpty()) {
+                ITypeBinding sup = todo.removeFirst();
+                if (sup == null || !seen.add(sup.getErasure().getQualifiedName())) continue;
+                for (IMethodBinding m : sup.getDeclaredMethods()) {
                     if (!m.isSubsignature(mb)) continue;
-                    //a header that keeps a template parameter cannot be matched
-                    //by a struct at namespace scope; keep the declaration as is
-                    if (mentionsTypeVar(m.getReturnType())) continue;
-                    String theirs = scratch.ptr(m.getReturnType());
-                    if (!theirs.equals(mine)) return theirs;
+                    ITypeBinding ret = m.getReturnType();
+                    //a namespace-scope struct cannot name a base template parameter
+                    if (mentionsTypeVar(ret)) continue;
+                    String theirs = scratch.ptr(ret);
+                    if (theirs.equals(mine)) continue;
+                    //pick the most specific return compatible with all bases:
+                    //Type* overrides TypeMirror*, not the reverse. When neither is
+                    //covariantly compatible (invariant template args, e.g.
+                    //Class<DocLint> vs Class<Object>), the base declaration wins:
+                    //the C++ override must match the base header
+                    if (ret.isSubTypeCompatible(chosen) || chosen.isPrimitive() || chosen.getName().equals("void")) {
+                        chosen = ret;
+                        mine = theirs;
+                    }
+                    else if (!chosen.isSubTypeCompatible(ret)) {
+                        chosen = ret;
+                        mine = theirs;
+                    }
                 }
+                if (sup.getSuperclass() != null) todo.add(sup.getSuperclass());
+                for (ITypeBinding i : sup.getInterfaces()) todo.add(i);
             }
-            finally {
-                TypeVisitor.suppressTypeVars = saved;
-            }
-            if (sup.getSuperclass() != null) todo.add(sup.getSuperclass());
-            for (ITypeBinding i : sup.getInterfaces()) todo.add(i);
+            return mine;
         }
-        return mine;
+        finally {
+            TypeVisitor.suppressTypeVars = saved;
+        }
     }
 
     //true when the rendered form of this type names a template parameter; a
@@ -1444,9 +1448,12 @@ public class SourceVisitor extends ASTVisitor {
     private void emitClassLiteral(ITypeBinding literalType, ITypeBinding argument) {
         CType cls = Mapper.instance.mapType(TypeHelper.getClassType(), null);
         String rendered;
-        if (!Config.useMappers && argument != null && !argument.isWildcardType()
-                && !"void".equals(argument.getName())) {
-            rendered = code.ptr(argument);
+        ITypeBinding arg = argument;
+        if (arg != null && arg.isWildcardType()) arg = arg.getBound();
+        if (!Config.useMappers && arg != null && !arg.isWildcardType()
+                && !arg.isCapture() && !arg.isTypeVariable()
+                && !"void".equals(arg.getName())) {
+            rendered = code.ptr(arg);
         }
         else {
             //mapper mode, wildcard or void.class: the erased argument
