@@ -470,9 +470,12 @@ public class SourceVisitor extends ASTVisitor {
             IMethodBinding mb = md.resolveBinding();
             if (mb == null) continue;
             boolean isVoid = mb.getReturnType().getName().equals("void");
+            //a body written here overrides a base method, so the declaration
+            //must render exactly like the base's (see adoptedReturnType)
+            String retType = isVoid ? "void" : adoptedReturnType(mb, base);
             code = new Code();
             currentMethod = mb;
-            write("%s %s(", isVoid ? "void" : code.ptr(mb.getReturnType()),
+            write("%s %s(", retType,
                     Mapper.instance.mapMethodName(mb.getName()));
             writeParams(md);
             write(")");
@@ -485,6 +488,70 @@ public class SourceVisitor extends ASTVisitor {
         binding = savedBinding;
         currentMethod = savedMethod;
         return out.toString();
+    }
+
+    //the return type of a method declared in an anonymous class body must
+    //render exactly like the base method it overrides: JDT may resolve the
+    //override to a substituted type (Class<S> -> Class<DocLint*>) while the base
+    //declaration in the stub header erases it (Class<Object*>); the two C++
+    //instantiations are unrelated, so C++ would reject the override. Render the
+    //base declaration the way its header does and adopt that text when it
+    //differs from the body's own declaration
+    private String adoptedReturnType(IMethodBinding mb, ITypeBinding base) {
+        Code scratch = new Code();
+        String mine = scratch.ptr(mb.getReturnType());
+        if (base == null) return mine;
+        java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        //'base' is the type named in the creation (the superclass/interface),
+        //so its own methods are part of the hierarchy to search
+        todo.add(base);
+        while (!todo.isEmpty()) {
+            ITypeBinding sup = todo.removeFirst();
+            if (sup == null || !seen.add(sup.getErasure().getQualifiedName())) continue;
+            ITypeBinding erasure = sup.getErasure();
+            //a generated stub header declares its members unsubstituted (a bare
+            //'S get()' stays 'S'), while a converted class and a hand-written jre
+            //header are real templates whose members the base instantiation
+            //determines (Supplier<DocLint>::get() is DocLint)
+            boolean stub = !erasure.isFromSource()
+                    && !JreRuntime.isImplemented(erasure.getQualifiedName());
+            ITypeBinding decl = stub ? erasure : sup;
+            //rendering the declaration (no suppression) reproduces the header
+            //text for both cases
+            boolean saved = TypeVisitor.suppressTypeVars;
+            TypeVisitor.suppressTypeVars = false;
+            try {
+                for (IMethodBinding m : decl.getDeclaredMethods()) {
+                    if (!m.isSubsignature(mb)) continue;
+                    //a header that keeps a template parameter cannot be matched
+                    //by a struct at namespace scope; keep the declaration as is
+                    if (mentionsTypeVar(m.getReturnType())) continue;
+                    String theirs = scratch.ptr(m.getReturnType());
+                    if (!theirs.equals(mine)) return theirs;
+                }
+            }
+            finally {
+                TypeVisitor.suppressTypeVars = saved;
+            }
+            if (sup.getSuperclass() != null) todo.add(sup.getSuperclass());
+            for (ITypeBinding i : sup.getInterfaces()) todo.add(i);
+        }
+        return mine;
+    }
+
+    //true when the rendered form of this type names a template parameter; a
+    //wildcard never does (it renders as its erasure: Object or the bound)
+    private boolean mentionsTypeVar(ITypeBinding t) {
+        if (t == null || t.isWildcardType() || t.isCapture()) return false;
+        if (t.isArray()) return mentionsTypeVar(t.getElementType());
+        if (t.isTypeVariable()) return true;
+        if (t.isParameterizedType()) {
+            for (ITypeBinding a : t.getTypeArguments()) {
+                if (mentionsTypeVar(a)) return true;
+            }
+        }
+        return false;
     }
 
     private boolean isTypeExpression(Expression e) {
