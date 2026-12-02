@@ -76,8 +76,7 @@ class Class : public virtual Object {
     reflect::Method* getMethod(String* name, std::vector<Class<Object*>*>* parameterTypes) {
         (void) name; (void) parameterTypes; return nullptr;
     }
-    template <typename U>
-    reflect::Constructor<U>* getConstructor(std::vector<Class<Object*>*>* parameterTypes) {
+    reflect::Constructor<T>* getConstructor(std::vector<Class<Object*>*>* parameterTypes) {
         (void) parameterTypes; return nullptr;
     }
     //reflection is not implemented; the class keeps only its name
