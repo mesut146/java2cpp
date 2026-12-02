@@ -1,6 +1,7 @@
 //common.h first: jre headers expect the generated forward declarations
 #include "common.h"
 #include "jre/java/io/File.h"
+#include "jre/java/nio/file/Path.h"
 
 //definitions for the classes declared in jre/java/io/File.h; compiled into the
 //j2cppjre runtime library (see CMakeLists.txt)
@@ -9,6 +10,7 @@ namespace java{
 namespace io{
 java::io::File::File(java::lang::String* path)
 : path_(path ? std::filesystem::path(*path->utf8()) : std::filesystem::path()) {}
+java::nio::file::Path* java::io::File::toPath() { return new java::nio::file::Path(path_.string()); }
 bool java::io::File::exists() { return std::filesystem::exists(path_); }
 bool java::io::File::isDirectory() { return std::filesystem::is_directory(path_); }
 bool java::io::File::isFile() { return std::filesystem::is_regular_file(path_); }

@@ -19,6 +19,11 @@ Path* java::nio::file::Path::resolve(Path* other) {
 Path* java::nio::file::Path::resolve(java::lang::String* other) {
     return new Path(other ? (path_ / std::filesystem::path(*other->utf8())).string() : path_.string());
 }
+Path* Path::toAbsolutePath() {
+    std::error_code ec;
+    auto absolute = std::filesystem::absolute(path_, ec);
+    return new Path(ec ? path_.string() : absolute.string());
+}
 Path* Path::subpath(int begin, int end) {
     std::filesystem::path result;
     int i = 0;

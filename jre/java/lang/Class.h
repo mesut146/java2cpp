@@ -10,6 +10,10 @@ namespace java{
 namespace lang{
 
 class ClassLoader;
+namespace reflect{
+template <typename T> class Constructor;
+class Method;
+}
 
 //Minimal Class object: class literals, getClass() and Class.forName keep the
 //Java binary name. Full reflection (fields/methods/constructors) is not
@@ -67,6 +71,15 @@ class Class : public virtual Object {
     template <typename A>
     bool isAnnotationPresent(Class<A>* annotationClass) { (void) annotationClass; return false; }
     ClassLoader* getClassLoader() { return nullptr; }
+    //reflection is not implemented; the lookup returns null and callers in
+    //javac only reach it through dead reflective paths
+    reflect::Method* getMethod(String* name, std::vector<Class<Object*>*>* parameterTypes) {
+        (void) name; (void) parameterTypes; return nullptr;
+    }
+    template <typename U>
+    reflect::Constructor<U>* getConstructor(std::vector<Class<Object*>*>* parameterTypes) {
+        (void) parameterTypes; return nullptr;
+    }
     //reflection is not implemented; the class keeps only its name
     template <typename U>
     Class<U>* asSubclass(Class<U>* clazz) {

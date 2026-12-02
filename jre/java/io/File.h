@@ -8,6 +8,11 @@
 #include "jre/java/lang/String.h"
 
 namespace java{
+namespace nio{
+namespace file{
+class Path;
+}
+}
 namespace io{
 
 class File : public virtual java::lang::Object {
@@ -33,6 +38,7 @@ class File : public virtual java::lang::Object {
     java::lang::String* getPath();
     java::lang::String* getAbsolutePath();
     File* getAbsoluteFile();
+    java::nio::file::Path* toPath();
     java::lang::String* getName();
     java::lang::String* getParent();
     bool renameTo(File* target);

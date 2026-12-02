@@ -25,6 +25,7 @@ class Path : public virtual java::lang::Object {
     Path* resolve(java::lang::String* other);
     Path* getFileName();
     Path* relativize(Path* other);
+    Path* toAbsolutePath();
     Path* subpath(int begin, int end);
     Path* resolveSibling(Path* other);
     Path* resolveSibling(java::lang::String* other);
