@@ -86,10 +86,15 @@ public class TypeHelper {
     //instantiations and arrays never convert, so anything but an identical shape
     //would make the generated virtual override ill-formed.
     public static boolean compatibleReturn(ITypeBinding a, ITypeBinding b) {
+        return compatibleReturn(a, b, true);
+    }
+
+    //allowCovariant: top-level C++ pointer returns can be covariant, but type
+    //arguments inside parameterized types are invariant
+    private static boolean compatibleReturn(ITypeBinding a, ITypeBinding b, boolean allowCovariant) {
         if (a == null || b == null) return true;
+
         if (a.isTypeVariable() || b.isTypeVariable() || a.isCapture() || b.isCapture()) {
-            //C++ templates are invariant: Class<T> is not covariant with
-            //Class<Object*> even if T erases to Object
             return a.isTypeVariable() && b.isTypeVariable()
                     && a.getName().equals(b.getName());
         }
@@ -98,7 +103,7 @@ public class TypeHelper {
         }
         if (a.isArray() || b.isArray()) {
             return a.isArray() && b.isArray()
-                    && compatibleReturn(a.getElementType(), b.getElementType());
+                    && compatibleReturn(a.getElementType(), b.getElementType(), allowCovariant);
         }
         if (a.isParameterizedType() || b.isParameterizedType()) {
             if (!a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName())) {
@@ -108,13 +113,33 @@ public class TypeHelper {
             ITypeBinding[] ba = b.getTypeArguments();
             if (aa.length != ba.length) return false;
             for (int i = 0; i < aa.length; i++) {
-                if (!compatibleReturn(aa[i], ba[i])) return false;
+                if (!compatibleReturn(aa[i], ba[i], false)) return false;
             }
             return true;
         }
-        //plain class reference: C++ allows covariant pointer return
-        return a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName())
-                || a.getErasure().isSubTypeCompatible(b.getErasure());
+        if (a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName())) return true;
+        return allowCovariant && isRealSubtype(a.getErasure(), b.getErasure());
+    }
+
+    private static boolean isRealSubtype(ITypeBinding a, ITypeBinding b) {
+        if (a == null || b == null) return false;
+        String bq = b.getErasure().getQualifiedName();
+        if (bq == null) return false;
+        //walk real Java supertypes; JDT isSubTypeCompatible can be too permissive
+        java.util.ArrayDeque<ITypeBinding> q = new java.util.ArrayDeque<>();
+        if (a.getSuperclass() != null) q.add(a.getSuperclass());
+        for (ITypeBinding i : a.getInterfaces()) q.add(i);
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        while (!q.isEmpty()) {
+            ITypeBinding t = q.removeFirst();
+            if (t == null) continue;
+            String qn = t.getErasure().getQualifiedName();
+            if (qn == null || !seen.add(qn)) continue;
+            if (qn.equals(bq)) return true;
+            if (t.getSuperclass() != null) q.add(t.getSuperclass());
+            for (ITypeBinding i : t.getInterfaces()) q.add(i);
+        }
+        return false;
     }
 
     public static String templateLineForNames(List<String> names) {        if (names.isEmpty()) return null;

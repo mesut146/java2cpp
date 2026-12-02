@@ -6,6 +6,7 @@ import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.StubGenerator;
 import com.mesut.j2cpp.Logger;
 import com.mesut.j2cpp.Util;
+import com.mesut.j2cpp.ast.CClass;
 import com.mesut.j2cpp.ast.CMethod;
 import com.mesut.j2cpp.ast.CName;
 import com.mesut.j2cpp.ast.CType;
@@ -545,6 +546,23 @@ public class SourceVisitor extends ASTVisitor {
         finally {
             TypeVisitor.suppressTypeVars = saved;
         }
+    }
+
+    private CMethod findStubMethod(CClass cc, IMethodBinding binding) {
+        String name = binding.getName();
+        ITypeBinding[] params = binding.getParameterTypes();
+        CClass cur = cc;
+        for (int depth = 0; cur != null && depth < 20; depth++) {
+            for (CMethod m : cur.methods) {
+                if (m.isCons || m.name == null) continue;
+                String mn = m.name.originalName != null ? m.name.originalName : m.name.name;
+                if (!name.equals(mn)) continue;
+                if (m.params.size() != params.length) continue;
+                return m;
+            }
+            cur = cur.superClass != null ? ClassMap.sourceMap.get(cur.superClass) : null;
+        }
+        return null;
     }
 
     //true when this type variable is a C++ template parameter at the call site:
@@ -3798,11 +3816,30 @@ public class SourceVisitor extends ASTVisitor {
                 && (org.isWildcardType() || !isCppTemplateParam(org))
                 && !ret.isPrimitive() && !ret.isTypeVariable() && !ret.isWildcardType()
                 && !"void".equals(ret.getName());
+        //stub covariant override collapsed to base type (e.g. ByteBuffer.array()
+        //returns Object* in C++ stub but byte[] in Java)
+        boolean stubCollapsed = false;
+        if (!erasedCast && !Config.useMappers && !binding.getDeclaringClass().isFromSource()
+                && !ret.isPrimitive() && !ret.isTypeVariable() && !ret.isWildcardType()
+                && !"void".equals(ret.getName())) {
+            CClass stubCc = ClassMap.sourceMap.get(binding.getDeclaringClass().getErasure());
+            if (stubCc != null) {
+                CMethod stubCm = findStubMethod(stubCc, binding);
+                if (stubCm != null && stubCm.type != null
+                        && "java.lang.Object".equals(stubCm.type.realName)
+                        && !"java.lang.Object".equals(ret.getErasure().getQualifiedName())) {
+                    stubCollapsed = true;
+                }
+            }
+        }
         if (erasedGeneric) {
             code.note("generic return type resolved by template deduction/erasure");
         }
-        boolean doCast = erasedCast && !suppressErasedCast;
-        if (doCast) write("dynamic_cast<%s>(", code.ptr(ret));
+        boolean doCast = (erasedCast || stubCollapsed) && !suppressErasedCast;
+        if (doCast) {
+            if (stubCollapsed && ret.isArray()) write("(%s)(", code.ptr(ret));
+            else write("dynamic_cast<%s>(", code.ptr(ret));
+        }
         boolean isStatic = Modifier.isStatic(binding.getModifiers());
         if (node.getExpression() == null) {
             ITypeBinding onType = binding.getDeclaringClass();
