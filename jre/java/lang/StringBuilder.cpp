@@ -20,6 +20,30 @@ StringBuilder* java::lang::StringBuilder::append(bool v) { value_ += v ? "true" 
 StringBuilder* java::lang::StringBuilder::append(Object* o) {
     return append(o ? o->toString() : new String(new std::string("null")));
 }
+StringBuilder* java::lang::StringBuilder::appendCodePoint(int codePoint) {
+    //the buffer holds UTF-8 bytes
+    if (codePoint < 0) return this;
+    if (codePoint < 0x80) {
+        value_.push_back(static_cast<char>(codePoint));
+    }
+    else if (codePoint < 0x800) {
+        value_.push_back(static_cast<char>(0xC0 | (codePoint >> 6)));
+        value_.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+    }
+    else if (codePoint < 0x10000) {
+        value_.push_back(static_cast<char>(0xE0 | (codePoint >> 12)));
+        value_.push_back(static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F)));
+        value_.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+    }
+    else {
+        value_.push_back(static_cast<char>(0xF0 | (codePoint >> 18)));
+        value_.push_back(static_cast<char>(0x80 | ((codePoint >> 12) & 0x3F)));
+        value_.push_back(static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F)));
+        value_.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+    }
+    return this;
+}
+
 StringBuilder* java::lang::StringBuilder::append(char c) { value_.push_back(c); return this; }
 StringBuilder* java::lang::StringBuilder::append(wchar_t c) { value_.push_back(static_cast<char>(c)); return this; }
 StringBuilder* java::lang::StringBuilder::insert(int pos, String* s) {

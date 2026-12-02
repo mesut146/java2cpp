@@ -6,8 +6,13 @@
 #include "jre/java/lang/String.h"
 
 namespace java{
+namespace net{
+class URI;
+}
 namespace nio{
 namespace file{
+
+class FileSystem;
 
 class Path : public virtual java::lang::Object {
     std::filesystem::path path_;
@@ -18,6 +23,16 @@ class Path : public virtual java::lang::Object {
     Path* getParent();
     Path* resolve(Path* other);
     Path* resolve(java::lang::String* other);
+    Path* getFileName();
+    Path* resolveSibling(Path* other);
+    Path* resolveSibling(java::lang::String* other);
+    Path* normalize();
+    Path* toRealPath();
+    //the filesystem and URI types are generated stubs, so these stay
+    //incomplete here and return null in the runtime
+    FileSystem* getFileSystem();
+    java::net::URI* toUri();
+    int getNameCount();
     java::lang::String* toString() override;
 };
 

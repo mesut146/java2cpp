@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <type_traits>
@@ -82,7 +83,11 @@ void j2cppAppendElement(std::string& out, E item) {
 //Java generic element types map to pointers in JRE mode
 template <typename E>
 java::lang::Object* j2cppAsObject(E item) {
-    if constexpr (std::is_pointer_v<E>) return static_cast<java::lang::Object*>(item);
+    //an array element (std::vector<T>*) is not an Object-derived pointer
+    if constexpr (std::is_pointer_v<E>
+            && std::is_base_of_v<java::lang::Object, std::remove_pointer_t<E>>) {
+        return static_cast<java::lang::Object*>(item);
+    }
     else return nullptr;
 }
 
@@ -90,8 +95,13 @@ java::lang::Object* j2cppAsObject(E item) {
 template <typename E>
 bool j2cppElementEquals(E a, java::lang::Object* b) {
     if constexpr (std::is_pointer_v<E>) {
-        if (a == b) return true;
-        return a && b && a->equals(b);
+        if constexpr (std::is_base_of_v<java::lang::Object, std::remove_pointer_t<E>>) {
+            if (a == b) return true;
+            return a && b && a->equals(b);
+        }
+        else {
+            return static_cast<const void*>(a) == static_cast<const void*>(b);
+        }
     } else {
         return false;
     }
@@ -101,7 +111,13 @@ bool j2cppElementEquals(E a, java::lang::Object* b) {
 //1231/1237, other values -> std::hash
 template <typename E>
 int j2cppElementHash(E a) {
-    if constexpr (std::is_pointer_v<E>) return a ? a->hashCode() : 0;
+    if constexpr (std::is_pointer_v<E>
+            && std::is_base_of_v<java::lang::Object, std::remove_pointer_t<E>>) {
+        return a ? a->hashCode() : 0;
+    }
+    else if constexpr (std::is_pointer_v<E>) {
+        return static_cast<int>(reinterpret_cast<std::uintptr_t>(a));
+    }
     else if constexpr (std::is_same_v<E, bool>) return a ? 1231 : 1237;
     else return static_cast<int>(std::hash<E>{}(a));
 }
@@ -122,28 +138,71 @@ public:
     virtual void clear() {}
     virtual java::util::Iterator* iterator() { return nullptr; }
 
+protected:
+    //an element may be an array (std::vector<T>*), which has no equals();
+    //only a pointer to an Object-derived type supports Java equality
+    static bool sameElement(E item, java::lang::Object* value) {
+        if constexpr (std::is_pointer_v<E>) {
+            if constexpr (std::is_base_of_v<java::lang::Object, std::remove_pointer_t<E>>) {
+                return (item == nullptr && value == nullptr)
+                        || (item != nullptr && item->equals(value));
+            }
+            else {
+                return static_cast<const void*>(item) == static_cast<const void*>(value);
+            }
+        }
+        else {
+            (void) item; (void) value;
+            return false;
+        }
+    }
+
+public:
     virtual bool contains(java::lang::Object* value) {
         for (int i = 0; i < size(); ++i) {
-            E item = get(i);
-            if (item == value || (item && value && item->equals(value))) return true;
+            if (sameElement(get(i), value)) return true;
         }
         return false;
     }
 
     virtual int indexOf(java::lang::Object* value) {
         for (int i = 0; i < size(); ++i) {
-            E item = get(i);
-            if (item == value || (item && value && item->equals(value))) return i;
+            if (sameElement(get(i), value)) return i;
         }
         return -1;
     }
 
     virtual int lastIndexOf(java::lang::Object* value) {
         for (int i = size() - 1; i >= 0; --i) {
-            E item = get(i);
-            if (item == value || (item && value && item->equals(value))) return i;
+            if (sameElement(get(i), value)) return i;
         }
         return -1;
+    }
+
+    //java.util.Collection.removeAll/retainAll
+    virtual bool removeAll(Collection<E>* values) {
+        if (!values) return false;
+        bool changed = false;
+        for (int i = size() - 1; i >= 0; --i) {
+            E item = get(i);
+            if (values->contains(j2cppAsObject(item))) {
+                remove(j2cppAsObject(item));
+                changed = true;
+            }
+        }
+        return changed;
+    }
+    virtual bool retainAll(Collection<E>* values) {
+        if (!values) return false;
+        bool changed = false;
+        for (int i = size() - 1; i >= 0; --i) {
+            E item = get(i);
+            if (!values->contains(j2cppAsObject(item))) {
+                remove(j2cppAsObject(item));
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     virtual std::vector<E>* toArray(std::vector<E>* target) {

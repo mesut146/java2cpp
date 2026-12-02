@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace java{
 namespace lang{
@@ -32,6 +34,18 @@ class Object {
     //(e.g. JCTree) mark their clone() as 'override', which requires a virtual
     //base declaration here
     virtual Object* clone() { return this; }
+    //Java monitor waits: a real wait would park the thread; the generated
+    //runtime is single-threaded, so a timed wait is a sleep and notify is a
+    //no-op. Enough for code that polls with a timeout.
+    void wait() {}
+    void wait(long ms) {
+        if (ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        else std::this_thread::yield();
+    }
+    void wait(long ms, int nanos) { wait(ms); (void) nanos; }
+    void notify() {}
+    void notifyAll() {}
+
     Class<Object*>* getClass();
 
     virtual const char* j2cppClassName() const;

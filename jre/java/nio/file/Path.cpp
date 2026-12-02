@@ -2,6 +2,8 @@
 #include "common.h"
 #include "jre/java/nio/file/Path.h"
 
+#include <iterator>
+
 //definitions for the classes declared in jre/java/nio/file/Path.h; compiled into the
 //j2cppjre runtime library (see CMakeLists.txt)
 
@@ -17,6 +19,26 @@ Path* java::nio::file::Path::resolve(Path* other) {
 Path* java::nio::file::Path::resolve(java::lang::String* other) {
     return new Path(other ? (path_ / std::filesystem::path(*other->utf8())).string() : path_.string());
 }
+Path* Path::getFileName() {
+    auto name = path_.filename();
+    return name.empty() ? nullptr : new Path(name.string());
+}
+Path* Path::resolveSibling(Path* other) {
+    return new Path((path_.parent_path() / (other ? other->native() : std::filesystem::path())).string());
+}
+Path* Path::resolveSibling(java::lang::String* other) {
+    return new Path((path_.parent_path()
+            / (other ? std::filesystem::path(*other->utf8()) : std::filesystem::path())).string());
+}
+Path* Path::normalize() { return new Path(path_.lexically_normal().string()); }
+Path* Path::toRealPath() {
+    std::error_code ec;
+    auto canonical = std::filesystem::weakly_canonical(path_, ec);
+    return new Path(ec ? path_.lexically_normal().string() : canonical.string());
+}
+FileSystem* Path::getFileSystem() { return nullptr; }
+java::net::URI* Path::toUri() { return nullptr; }
+int Path::getNameCount() { return static_cast<int>(std::distance(path_.begin(), path_.end())); }
 java::lang::String* java::nio::file::Path::toString()  {
     return new java::lang::String(new std::string(path_.string()));
 }

@@ -9,6 +9,8 @@
 namespace java{
 namespace lang{
 
+class ClassLoader;
+
 //Minimal Class object: class literals, getClass() and Class.forName keep the
 //Java binary name. Full reflection (fields/methods/constructors) is not
 //implemented.
@@ -53,6 +55,10 @@ class Class : public virtual Object {
     bool isArray() { return false; }
     bool isPrimitive() { return false; }
     bool isAnnotation() { return false; }
+    //reflection is not implemented; a class literal has no annotation data
+    template <typename A>
+    bool isAnnotationPresent(Class<A>* annotationClass) { (void) annotationClass; return false; }
+    ClassLoader* getClassLoader() { return nullptr; }
     bool isSynthetic() { return false; }
 
     String* toString() override {

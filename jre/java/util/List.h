@@ -108,8 +108,16 @@ public:
     bool hasNext() override { return list_ != nullptr && index_ < list_->size(); }
     java::lang::Object* next() override {
         if (!hasNext()) return nullptr;
-        return static_cast<java::lang::Object*>(list_->get(index_++));
+        return j2cppAsObject(list_->get(index_++));
     }
+    //java.util.ListIterator navigation
+    bool hasPrevious() { return list_ != nullptr && index_ > 0; }
+    java::lang::Object* previous() {
+        if (!hasPrevious()) return nullptr;
+        return j2cppAsObject(list_->get(--index_));
+    }
+    int nextIndex() { return index_; }
+    int previousIndex() { return index_ - 1; }
 };
 
 }//namespace util

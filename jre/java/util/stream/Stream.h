@@ -39,6 +39,13 @@ public:
     static Stream<T>* of(std::vector<T>* values) { return new Stream<T>(values); }
     static Stream<T>* of(java::util::Collection<T>* values) { return new Stream<T>(values); }
 
+    //java.util.stream.Stream.iterator(): the stage is already materialised
+    java::util::Iterator* iterator() {
+        auto* list = new java::util::ArrayList<T>();
+        for (T value : values_) list->add(value);
+        return list->iterator();
+    }
+
     template <typename Predicate>
     Stream<T>* filter(Predicate* predicate) {
         auto* result = new Stream<T>();

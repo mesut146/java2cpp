@@ -1,5 +1,6 @@
 #pragma once
 
+#include <type_traits>
 #include <vector>
 #include "jre/java/util/List.h"
 
@@ -9,6 +10,7 @@ namespace util{
 template <typename E>
 class ArrayList : public List<E> {
     std::vector<E> values_;
+
 public:
     ArrayList() {}
     //Java's capacity hints are irrelevant to this implementation
@@ -52,8 +54,7 @@ public:
     }
     bool remove(java::lang::Object* value) override {
         for (auto it = values_.begin(); it != values_.end(); ++it) {
-            if ((*it == nullptr && value == nullptr)
-                    || (*it && (*it)->equals(value))) {
+            if (this->sameElement(*it, value)) {
                 values_.erase(it);
                 return true;
             }
@@ -62,15 +63,13 @@ public:
     }
     int indexOf(java::lang::Object* value) override {
         for (int i = 0; i < static_cast<int>(values_.size()); ++i) {
-            E item = values_[i];
-            if ((item == nullptr && value == nullptr) || (item && item->equals(value))) return i;
+            if (this->sameElement(values_[i], value)) return i;
         }
         return -1;
     }
     int lastIndexOf(java::lang::Object* value) override {
         for (int i = static_cast<int>(values_.size()) - 1; i >= 0; --i) {
-            E item = values_[i];
-            if ((item == nullptr && value == nullptr) || (item && item->equals(value))) return i;
+            if (this->sameElement(values_[i], value)) return i;
         }
         return -1;
     }

@@ -77,6 +77,12 @@ public:
     virtual int size() = 0;
     virtual bool isEmpty() = 0;
     virtual void clear() = 0;
+    //java.util.Map.putAll
+    virtual void putAll(Map<K, V>* other) {
+        if (other == nullptr) return;
+        auto& es = other->entries();
+        for (auto& e : es) put(e.first, e.second);
+    }
     virtual Set<K>* keySet() = 0;
     virtual Collection<V>* values() = 0;
     virtual Set<Map_Entry<K, V>*>* entrySet() = 0;
