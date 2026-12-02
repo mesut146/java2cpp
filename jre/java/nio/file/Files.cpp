@@ -52,6 +52,39 @@ bool java::nio::file::Files::deleteIfExists(Path* path) {
     std::error_code ec;
     return std::filesystem::remove(path->native(), ec);
 }
+bool java::nio::file::Files::delete_renamed(Path* path) {
+    return deleteIfExists(path);
+}
+void java::nio::file::Files::delete_(Path* path) {
+    if (path) { std::error_code ec; std::filesystem::remove(path->native(), ec); }
+}
+bool java::nio::file::Files::isDirectory(Path* path, std::vector<LinkOption*>*) {
+    if (!path) return false;
+    std::error_code ec;
+    return std::filesystem::is_directory(path->native(), ec);
+}
+bool java::nio::file::Files::isSymbolicLink(Path* path) {
+    if (!path) return false;
+    std::error_code ec;
+    return std::filesystem::is_symlink(path->native(), ec);
+}
+bool java::nio::file::Files::isRegularFile(Path* path, std::vector<LinkOption*>*) {
+    if (!path) return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path->native(), ec);
+}
+Path* java::nio::file::Files::readSymbolicLink(Path* path) {
+    if (!path) return nullptr;
+    std::error_code ec;
+    auto target = std::filesystem::read_symlink(path->native(), ec);
+    return ec ? nullptr : new Path(target.string());
+}
+java::nio::file::attribute::FileTime* java::nio::file::Files::getLastModifiedTime(Path*, std::vector<LinkOption*>*) {
+    return nullptr;
+}
+java::io::OutputStream* java::nio::file::Files::newOutputStream(Path*, std::vector<OpenOption*>*) {
+    return nullptr;
+}
 java::io::InputStream* java::nio::file::Files::newInputStream(Path*, std::vector<OpenOption*>*) {
     return nullptr;
 }

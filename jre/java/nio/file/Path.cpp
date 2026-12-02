@@ -53,6 +53,25 @@ Path* Path::toRealPath() {
     auto canonical = std::filesystem::weakly_canonical(path_, ec);
     return new Path(ec ? path_.lexically_normal().string() : canonical.string());
 }
+Path* Path::toRealPath(std::vector<LinkOption*>* options) {
+    (void) options;
+    return toRealPath();
+}
+bool Path::startsWith(Path* other) {
+    if (other == nullptr) return false;
+    auto p = path_.lexically_normal();
+    auto o = other->native().lexically_normal();
+    auto pit = p.begin();
+    auto oit = o.begin();
+    for (; oit != o.end(); ++oit, ++pit) {
+        if (pit == p.end() || *pit != *oit) return false;
+    }
+    return true;
+}
+bool Path::startsWith(java::lang::String* other) {
+    if (other == nullptr) return false;
+    return startsWith(new Path(*other->utf8()));
+}
 FileSystem* Path::getFileSystem() { return nullptr; }
 java::net::URI* Path::toUri() { return nullptr; }
 int Path::getNameCount() { return static_cast<int>(std::distance(path_.begin(), path_.end())); }

@@ -13,6 +13,7 @@ namespace nio{
 namespace file{
 
 class FileSystem;
+class LinkOption;
 
 class Path : public virtual java::lang::Object {
     std::filesystem::path path_;
@@ -31,6 +32,9 @@ class Path : public virtual java::lang::Object {
     Path* resolveSibling(java::lang::String* other);
     Path* normalize();
     Path* toRealPath();
+    Path* toRealPath(std::vector<LinkOption*>* options);
+    bool startsWith(Path* other);
+    bool startsWith(java::lang::String* other);
     //the filesystem and URI types are generated stubs, so these stay
     //incomplete here and return null in the runtime
     FileSystem* getFileSystem();
