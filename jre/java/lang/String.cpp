@@ -108,6 +108,13 @@ bool java::lang::String::equals(Object* o)  {
     return other && other->value_ == value_;
 }
 bool java::lang::String::equals(std::string* s) { return s && *utf8() == *s; }
+bool java::lang::String::operator==(const char* s) const {
+    if (!s) return false;
+    return fromUtf8(std::string(s)) == value_;
+}
+bool java::lang::String::operator==(const std::string& s) const {
+    return fromUtf8(s) == value_;
+}
 bool java::lang::String::equalsIgnoreCase(String* other) {
     return other && lower(value_) == lower(other->value_);
 }

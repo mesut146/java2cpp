@@ -94,3 +94,4 @@ java.io.Serializable
 java.lang.CharSequence
 java.lang.constant.Constable
 java.lang.constant.ConstantDesc
+java.nio.file.FileSystems

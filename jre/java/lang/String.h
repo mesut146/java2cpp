@@ -47,6 +47,10 @@ class String : public virtual Object, public java::io::Serializable,
     bool equals(Object* o) override;
     bool equals(std::string* s);
     bool equalsIgnoreCase(String* other);
+    bool operator==(const char* s) const;
+    bool operator==(const std::string& s) const;
+    bool operator!=(const char* s) const { return !(*this == s); }
+    bool operator!=(const std::string& s) const { return !(*this == s); }
     int hashCode() override;
     int compareTo(String* other) override;
     int compareToIgnoreCase(String* other);
