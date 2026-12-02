@@ -153,6 +153,13 @@ final class LambdaEmitter {
             VariableDeclaration p = (VariableDeclaration) node.parameters().get(i);
             if (i > 0) decl.append(", ");
             ITypeBinding ptype = i < samParams.length ? samParams[i] : null;
+            //the base list renders a wildcard argument by its bound
+            //(Consumer<? super Symbol> -> Consumer<Symbol*>), so the override
+            //must use the same type or it would not override the pure method
+            if (ptype != null && ptype.isWildcardType() && ptype.getBound() != null
+                    && !ptype.getBound().isTypeVariable()) {
+                ptype = ptype.getBound();
+            }
             String rendered = ptype == null ? "auto" : sv.code.ptr(ptype);
             String pname = Mapper.instance.mapParamName(p.getName().getIdentifier());
             //the body was rendered against the type Java inferred for the

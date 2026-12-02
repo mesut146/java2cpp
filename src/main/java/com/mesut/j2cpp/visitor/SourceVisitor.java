@@ -2599,6 +2599,17 @@ public class SourceVisitor extends ASTVisitor {
     //a lambda's target type can be a wildcard parameterization such as
     //Comparator<? super String>; the generated struct must name the concrete
     //type (Comparator<String*>) or its method will not override the pure virtual
+    //the functional interface's base list renders a wildcard argument by its
+    //bound (Consumer<? super Symbol> -> Consumer<Symbol*>); the generated
+    //override must use the same type or it would not override the pure method
+    private String samParamType(ITypeBinding t) {
+        if (t != null && t.isWildcardType() && t.getBound() != null
+                && !t.getBound().isTypeVariable()) {
+            t = t.getBound();
+        }
+        return code.ptr(t);
+    }
+
     String functionalInterfaceType(ITypeBinding iface) {
         if (iface == null) return "auto";
         CType raw = TypeVisitor.fromBinding(iface.getErasure());
@@ -2699,7 +2710,7 @@ public class SourceVisitor extends ASTVisitor {
                 .append(" ").append(Mapper.instance.mapMethodName(sam.getName())).append("(");
         for (int i = 0; i < samParams.length; i++) {
             if (i > 0) decl.append(", ");
-            decl.append(code.ptr(samParams[i])).append(" p").append(i);
+            decl.append(samParamType(samParams[i])).append(" p").append(i);
         }
         decl.append(") {\n        ");
         if (!samVoid) decl.append("return ");
@@ -2799,7 +2810,7 @@ public class SourceVisitor extends ASTVisitor {
                 .append(" ").append(samName).append("(");
         for (int i = 0; i < samParams.length; i++) {
             if (i > 0) decl.append(", ");
-            decl.append(code.ptr(samParams[i])).append(" p").append(i);
+            decl.append(samParamType(samParams[i])).append(" p").append(i);
         }
         decl.append(") {\n");
         String call = targetStatic ? ownerText + "::" + targetName
