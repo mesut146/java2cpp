@@ -29,6 +29,7 @@ class StringBuilder : public virtual Object {
     StringBuilder* append(char c);
     StringBuilder* append(wchar_t c);
     StringBuilder* appendCodePoint(int codePoint);
+    void setCharAt(int pos, wchar_t c);
     StringBuilder* insert(int pos, String* s);
     StringBuilder* insert(int pos, const std::string& s);
     StringBuilder* reverse();

@@ -20,6 +20,12 @@ StringBuilder* java::lang::StringBuilder::append(bool v) { value_ += v ? "true" 
 StringBuilder* java::lang::StringBuilder::append(Object* o) {
     return append(o ? o->toString() : new String(new std::string("null")));
 }
+void java::lang::StringBuilder::setCharAt(int pos, wchar_t c) {
+    if (pos >= 0 && pos < static_cast<int>(value_.size())) {
+        value_[static_cast<size_t>(pos)] = static_cast<char>(c);
+    }
+}
+
 StringBuilder* java::lang::StringBuilder::appendCodePoint(int codePoint) {
     //the buffer holds UTF-8 bytes
     if (codePoint < 0) return this;

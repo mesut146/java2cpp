@@ -1,5 +1,6 @@
 #pragma once
 
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "jre/java/lang/Object.h"
@@ -26,6 +27,9 @@ class Stream : public virtual java::lang::Object {
     T one_ = T();
 
 public:
+    using value_type = T;
+    const std::vector<T>& j2cppValues() const { return values_; }
+
     Stream() {}
     explicit Stream(std::vector<T>* values) {
         if (values) values_ = *values;
@@ -64,6 +68,28 @@ public:
         auto* result = new Stream<R>();
         for (T value : values_) result->values_.push_back(mapping->apply(value));
         if (hasOne_) result->values_.push_back(mapping->apply(one_));
+        return result;
+    }
+
+    //java.util.stream.Stream.flatMap; the mapper returns a Stream<R>*
+    template <typename Mapping>
+    auto flatMap(Mapping* mapping)
+            -> Stream<typename std::remove_pointer_t<decltype(mapping->apply(std::declval<T>()))>::value_type>* {
+        using Inner = std::remove_pointer_t<decltype(mapping->apply(std::declval<T>()))>;
+        using R = typename Inner::value_type;
+        auto* result = new Stream<R>();
+        for (T value : values_) {
+            Inner* inner = mapping ? mapping->apply(value) : nullptr;
+            if (inner != nullptr) {
+                for (const R& item : inner->j2cppValues()) result->values_.push_back(item);
+            }
+        }
+        if (hasOne_ && mapping) {
+            Inner* inner = mapping->apply(one_);
+            if (inner != nullptr) {
+                for (const R& item : inner->j2cppValues()) result->values_.push_back(item);
+            }
+        }
         return result;
     }
 

@@ -24,6 +24,7 @@ class Path : public virtual java::lang::Object {
     Path* resolve(Path* other);
     Path* resolve(java::lang::String* other);
     Path* getFileName();
+    Path* relativize(Path* other);
     Path* resolveSibling(Path* other);
     Path* resolveSibling(java::lang::String* other);
     Path* normalize();

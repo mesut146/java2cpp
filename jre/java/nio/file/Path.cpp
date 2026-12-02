@@ -19,6 +19,10 @@ Path* java::nio::file::Path::resolve(Path* other) {
 Path* java::nio::file::Path::resolve(java::lang::String* other) {
     return new Path(other ? (path_ / std::filesystem::path(*other->utf8())).string() : path_.string());
 }
+Path* Path::relativize(Path* other) {
+    if (other == nullptr) return new Path(path_.string());
+    return new Path(std::filesystem::relative(other->native(), path_).string());
+}
 Path* Path::getFileName() {
     auto name = path_.filename();
     return name.empty() ? nullptr : new Path(name.string());

@@ -59,6 +59,12 @@ class Class : public virtual Object {
     template <typename A>
     bool isAnnotationPresent(Class<A>* annotationClass) { (void) annotationClass; return false; }
     ClassLoader* getClassLoader() { return nullptr; }
+    //reflection is not implemented; the class keeps only its name
+    template <typename U>
+    Class<U>* asSubclass(Class<U>* clazz) {
+        (void) clazz;
+        return new Class<U>(name_);
+    }
     bool isSynthetic() { return false; }
 
     String* toString() override {
