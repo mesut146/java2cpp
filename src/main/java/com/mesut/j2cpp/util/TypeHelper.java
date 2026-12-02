@@ -87,7 +87,12 @@ public class TypeHelper {
     //would make the generated virtual override ill-formed.
     public static boolean compatibleReturn(ITypeBinding a, ITypeBinding b) {
         if (a == null || b == null) return true;
-        if (a.isTypeVariable() || b.isTypeVariable() || a.isCapture() || b.isCapture()) return true;
+        if (a.isTypeVariable() || b.isTypeVariable() || a.isCapture() || b.isCapture()) {
+            //C++ templates are invariant: Class<T> is not covariant with
+            //Class<Object*> even if T erases to Object
+            return a.isTypeVariable() && b.isTypeVariable()
+                    && a.getName().equals(b.getName());
+        }
         if (a.isPrimitive() || b.isPrimitive()) {
             return a.isPrimitive() && b.isPrimitive() && a.getName().equals(b.getName());
         }
@@ -107,7 +112,9 @@ public class TypeHelper {
             }
             return true;
         }
-        return a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName());
+        //plain class reference: C++ allows covariant pointer return
+        return a.getErasure().getQualifiedName().equals(b.getErasure().getQualifiedName())
+                || a.getErasure().isSubTypeCompatible(b.getErasure());
     }
 
     public static String templateLineForNames(List<String> names) {        if (names.isEmpty()) return null;
