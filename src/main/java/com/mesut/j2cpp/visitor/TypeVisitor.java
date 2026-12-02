@@ -233,10 +233,15 @@ public class TypeVisitor {
         }
         else {
             String name = getBinaryName(binding);
-            if (binding.isNested()) {
-                String ns = binding.getPackage().getName();
-                String rest = name.substring(ns.length() + 1);
-                type = new CType(ns + "::" + rest.replace('.', '_'));
+            String pkg = binding.getPackage() != null ? binding.getPackage().getName() : "";
+            String rest = pkg.isEmpty() ? name : (name.length() > pkg.length() + 1 ? name.substring(pkg.length() + 1) : name);
+            if (binding.isNested() || rest.contains(".")) {
+                if (pkg.isEmpty()) {
+                    type = new CType(rest.replace('.', '_'));
+                }
+                else {
+                    type = new CType(pkg + "::" + rest.replace('.', '_'));
+                }
             }
             else {
                 type = new CType(name);
