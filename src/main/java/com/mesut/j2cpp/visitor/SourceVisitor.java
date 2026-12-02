@@ -2896,12 +2896,39 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(ConditionalExpression node) {
+        ITypeBinding target = node.resolveTypeBinding();
         node.getExpression().accept(this);
         write(" ? ");
-        node.getThenExpression().accept(this);
+        emitConditionalBranch(node.getThenExpression(), target);
         write(" : ");
-        node.getElseExpression().accept(this);
+        emitConditionalBranch(node.getElseExpression(), target);
         return false;
+    }
+
+    //C++ requires both ternary branches to convert to a common pointer type;
+    //Java allows siblings (MethodType vs ForAll) so cast to the resolved type
+    private void emitConditionalBranch(Expression expr, ITypeBinding target) {
+        ITypeBinding bt = expr.resolveTypeBinding();
+        boolean cast = target != null && bt != null
+                && !target.isPrimitive() && !bt.isPrimitive()
+                && !target.isTypeVariable() && !bt.isTypeVariable()
+                && !bt.isNullType();
+        if (cast) {
+            String ts = code.ptr(target);
+            String bs = code.ptr(bt);
+            //skip when already the same type or when target is Object* and
+            //the branch is a reference (implicit upcast is fine) - but keep
+            //it simple: cast only when rendered types differ
+            cast = !ts.equals(bs);
+        }
+        if (cast) {
+            write("(%s)(", code.ptr(target));
+            expr.accept(this);
+            write(")");
+        }
+        else {
+            expr.accept(this);
+        }
     }
 
     //Outer.this / Outer.super refer to an enclosing instance through _parent_ref
