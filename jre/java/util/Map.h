@@ -96,6 +96,12 @@ public:
         put(key, value);
         return value;
     }
+    V computeIfAbsent(K key, std::nullptr_t) {
+        if (containsKey(key)) return get(key);
+        V value = V();
+        put(key, value);
+        return value;
+    }
 
     template <typename BiMapping>
     V computeIfPresent(K key, BiMapping* mapping) {

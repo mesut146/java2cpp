@@ -49,9 +49,9 @@ class Files {
     static attribute::FileTime* getLastModifiedTime(Path* path, std::vector<LinkOption*>* options);
     static java::io::OutputStream* newOutputStream(Path* path, std::vector<OpenOption*>* options);
     template <typename A>
-    static A* readAttributes(Path* path, java::lang::Class<A>* type, std::vector<LinkOption*>* options) {
+    static A readAttributes(Path* path, java::lang::Class<A>* type, std::vector<LinkOption*>* options) {
         (void) path; (void) type; (void) options;
-        return nullptr;
+        return A();
     }
     //stream/opening family: the returned io types live in the generated stubs,
     //so the runtime library only hands out nulls; generated code is complete
