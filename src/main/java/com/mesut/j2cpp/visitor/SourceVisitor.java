@@ -1822,7 +1822,12 @@ public class SourceVisitor extends ASTVisitor {
 
     @Override
     public boolean visit(IfStatement node) {
-        int hoisted = patterns.hoist(node.getExpression());
+        //a negated pattern whose then-branch always exits keeps the variable
+        //in scope after the if, so it cannot live in the hoisted block
+        boolean escapes = PatternHoister.escapesScope(node.getExpression(),
+                node.getThenStatement());
+        int hoisted = escapes ? patterns.hoistDecls(node.getExpression())
+                : patterns.hoist(node.getExpression());
         code.line("if(");
         node.getExpression().accept(this);
         code.write(")");
@@ -1832,7 +1837,7 @@ public class SourceVisitor extends ASTVisitor {
             code.write("else ");
             node.getElseStatement().accept(this);
         }
-        if (hoisted > 0) code.line("}");
+        if (hoisted > 0 && !escapes) code.line("}");
         return false;
     }
 
@@ -1880,7 +1885,9 @@ public class SourceVisitor extends ASTVisitor {
                     auto = false;
                 }
             }
-            String typeStr = code.ptr(type);
+            String typeStr = currentWildcards != null && !currentWildcards.isEmpty()
+                    ? code.ptrSmart(TypeVisitor.fromBinding(type, null, currentWildcards))
+                    : code.ptr(type);
             boolean pointer = typeStr.endsWith("*");
             for (int j = 0; j < frags.size(); j++) {
                 VariableDeclarationFragment frag = frags.get(j);
@@ -2473,7 +2480,10 @@ public class SourceVisitor extends ASTVisitor {
             String name = Mapper.instance.mapParamName(frag.getName().getIdentifier());
             //a declarator with its own brackets (byte cs[]) is an array type
             CType arrayType = TypeVisitor.declaratorType(frag.getExtraDimensions(), type);
-            String rendered = arrayType != null ? code.ptrSmart(arrayType) : code.ptr(type);
+            String rendered = arrayType != null ? code.ptrSmart(arrayType)
+                    : currentWildcards != null && !currentWildcards.isEmpty()
+                    ? code.ptrSmart(TypeVisitor.fromBinding(type, null, currentWildcards))
+                    : code.ptr(type);
             if (frag.getInitializer() == null) {
                 code.line("%s %s;", rendered, name);
             }
@@ -2587,6 +2597,11 @@ public class SourceVisitor extends ASTVisitor {
     void writeEnclosingInstance(ClassInstanceCreation node) {
         if (node.getExpression() != null) {
             node.getExpression().accept(this);
+        }
+        else if (inLambdaBody || (binding != null
+                && (binding.isAnonymous() || binding.isLocal()))) {
+            //a generated lambda/anon struct keeps its enclosing instance here
+            write(Config.parentName);
         }
         else {
             write("this");
@@ -4051,6 +4066,9 @@ public class SourceVisitor extends ASTVisitor {
                 }
                 CExpression ref = enclosingRef(this.binding, onType);
                 if (ref != null) {
+                    //the header that reads an outer field needs the outer type
+                    //complete (inline field initializers run in the header)
+                    addTypeInclude(onType);
                     write("%s->%s", ref, name.toString());
                     return false;
                 }

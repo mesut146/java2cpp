@@ -221,7 +221,7 @@ final class InstanceCreationEmitter {
             }
             if (needsParent && enclosing != null) {
                 if (!captures.isEmpty()) sv.write(", ");
-                sv.write("this");
+                sv.writeEnclosingInstance(node);
             }
             if ((!captures.isEmpty() || needsParent) && !node.arguments().isEmpty()) sv.write(", ");
             sv.args(node.arguments(), ctorParams);

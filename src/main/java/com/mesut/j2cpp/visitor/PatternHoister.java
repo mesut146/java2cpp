@@ -54,6 +54,32 @@ final class PatternHoister {
         return !collect(condition).isEmpty();
     }
 
+    //if (!(x instanceof T t)) throw/return; -- the variable is still in scope
+    //after the statement (Java flow scoping), so its declaration must not be
+    //wrapped in a block that ends with the if
+    static boolean escapesScope(Expression condition, Statement then) {
+        Expression e = condition;
+        while (e instanceof ParenthesizedExpression) {
+            e = ((ParenthesizedExpression) e).getExpression();
+        }
+        if (!(e instanceof PrefixExpression)) return false;
+        PrefixExpression un = (PrefixExpression) e;
+        if (un.getOperator() != PrefixExpression.Operator.NOT) return false;
+        Expression operand = un.getOperand();
+        while (operand instanceof ParenthesizedExpression) {
+            operand = ((ParenthesizedExpression) operand).getExpression();
+        }
+        if (!(operand instanceof PatternInstanceofExpression)) return false;
+        Statement body = then;
+        while (body instanceof Block) {
+            List<?> stmts = ((Block) body).statements();
+            if (stmts.isEmpty()) return false;
+            body = (Statement) stmts.get(stmts.size() - 1);
+        }
+        return body instanceof ThrowStatement || body instanceof ReturnStatement
+                || body instanceof BreakStatement || body instanceof ContinueStatement;
+    }
+
     private List<PatternInstanceofExpression> collect(Expression condition) {
         List<PatternInstanceofExpression> pats = new ArrayList<>();
         if (condition == null) return pats;
