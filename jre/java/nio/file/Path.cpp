@@ -1,6 +1,7 @@
 //common.h first: jre headers expect the generated forward declarations
 #include "common.h"
 #include "jre/java/nio/file/Path.h"
+#include "jre/java/io/File.h"
 
 #include <iterator>
 
@@ -75,6 +76,16 @@ bool Path::startsWith(java::lang::String* other) {
 FileSystem* Path::getFileSystem() { return nullptr; }
 java::net::URI* Path::toUri() { return nullptr; }
 int Path::getNameCount() { return static_cast<int>(std::distance(path_.begin(), path_.end())); }
+java::io::File* Path::toFile() { return new java::io::File(new java::lang::String(new std::string(path_.string()))); }
+Path* Path::of(java::lang::String* first, std::vector<java::lang::String*>* more) {
+    std::filesystem::path p = first ? std::filesystem::path(*first->utf8()) : std::filesystem::path();
+    if (more) for (auto* s : *more) if (s) p /= *s->utf8();
+    return new Path(p.string());
+}
+Path* Path::of(java::net::URI* uri) {
+    (void) uri;
+    return nullptr;
+}
 java::lang::String* java::nio::file::Path::toString()  {
     return new java::lang::String(new std::string(path_.string()));
 }

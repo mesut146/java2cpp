@@ -6,6 +6,9 @@
 #include "jre/java/lang/String.h"
 
 namespace java{
+namespace io{
+class File;
+}
 namespace net{
 class URI;
 }
@@ -40,6 +43,9 @@ class Path : public virtual java::lang::Object {
     FileSystem* getFileSystem();
     java::net::URI* toUri();
     int getNameCount();
+    java::io::File* toFile();
+    static Path* of(java::lang::String* first, std::vector<java::lang::String*>* more);
+    static Path* of(java::net::URI* uri);
     java::lang::String* toString() override;
 };
 
