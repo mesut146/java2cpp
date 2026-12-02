@@ -55,6 +55,20 @@ int java::lang::Character::getNumericValue(wchar_t c) {
     int v = digit(c, 36);
     return v >= 0 ? v : -1;
 }
+wchar_t java::lang::Character::forDigit(int digit, int radix) {
+    if (digit < 0 || radix < 2 || radix > 36 || digit >= radix) return u'\0';
+    return static_cast<wchar_t>(digit < 10 ? (u'0' + digit) : (u'a' + digit - 10));
+}
+int java::lang::Character::toCodePoint(wchar_t high, wchar_t low) {
+    return ((static_cast<int>(high) - 0xD800) << 10)
+            + (static_cast<int>(low) - 0xDC00) + 0x10000;
+}
+int java::lang::Character::charCount(int codePoint) {
+    return (codePoint >= 0x10000) ? 2 : 1;
+}
+bool java::lang::Character::isISOControl(int c) {
+    return (c >= 0 && c <= 0x1F) || (c >= 0x7F && c <= 0x9F);
+}
 bool java::lang::Character::isHighSurrogate(int c) {
     return c >= 0xD800 && c <= 0xDBFF;
 }

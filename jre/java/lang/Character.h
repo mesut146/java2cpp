@@ -46,7 +46,13 @@ class Character : public virtual Object, public Comparable<Character*> {
     static wchar_t toUpperCase(wchar_t c);
     static wchar_t toLowerCase(wchar_t c);
     static int digit(wchar_t c, int radix);
+    static int digit(int c, int radix) { return digit(static_cast<wchar_t>(c), radix); }
     static int getNumericValue(wchar_t c);
+    static wchar_t forDigit(int digit, int radix);
+    static int toCodePoint(wchar_t high, wchar_t low);
+    static int charCount(int codePoint);
+    static bool isISOControl(int c);
+    static bool isISOControl(wchar_t c) { return isISOControl(static_cast<int>(c)); }
 };
 
 
