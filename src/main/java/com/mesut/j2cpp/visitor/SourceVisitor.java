@@ -2494,6 +2494,12 @@ public class SourceVisitor extends ASTVisitor {
     //a bare {..} initializer would be a std::initializer_list, not a vector,
     //so ArrayInitializer itself wraps the braced list; this just forwards
     private void emitInitializer(Expression init, ITypeBinding target) {
+        //'char dst[] = new char[len]' declares an array: the declared type is the
+        //element type, and the array initializer must not be unboxed
+        if (init != null && target != null && target.isPrimitive()) {
+            ITypeBinding it = init.resolveTypeBinding();
+            if (it != null && it.isArray()) target = null;
+        }
         writeValue(init, target);
     }
 
@@ -2966,6 +2972,13 @@ public class SourceVisitor extends ASTVisitor {
     private CExpression qualifiedRef(ITypeBinding qualifier) {
         if (qualifier == null) return null;
         if (qualifier.equals(binding)) return lambdaBase();
+        //an anonymous class created inside a lambda: the lambda's captured
+        //parent ref already is the anonymous class's declaring class, so
+        //Declaring.this needs no extra _parent_ref hop
+        if (inLambdaBody && binding != null
+                && qualifier.equals(binding.getDeclaringClass())) {
+            return lambdaBase();
+        }
         return enclosingRef(binding, qualifier);
     }
 
@@ -3635,9 +3648,18 @@ public class SourceVisitor extends ASTVisitor {
             }
         }
         if (!Config.useMappers && type.isPrimitive() && from != null && !from.isPrimitive()) {
-            //unboxing cast in stub mode: Integer* -> int
-            operand.accept(this);
-            write("->%sValue()", type.getName());
+            //unboxing cast in stub mode: Integer* -> int. A Character unboxes to
+            //char, so widening (int) needs the wrapper's own charValue()
+            String fromPrim = unboxedName(from.getName());
+            if (fromPrim != null && !fromPrim.equals(type.getName())) {
+                write("(%s)(", type.getName());
+                operand.accept(this);
+                write("->%sValue())", fromPrim);
+            }
+            else {
+                operand.accept(this);
+                write("->%sValue()", type.getName());
+            }
             return false;
         }
         if (TypeHelper.canCast(node.getExpression(), from, type)) {
