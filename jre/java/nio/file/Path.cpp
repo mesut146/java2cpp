@@ -19,6 +19,14 @@ Path* java::nio::file::Path::resolve(Path* other) {
 Path* java::nio::file::Path::resolve(java::lang::String* other) {
     return new Path(other ? (path_ / std::filesystem::path(*other->utf8())).string() : path_.string());
 }
+Path* Path::subpath(int begin, int end) {
+    std::filesystem::path result;
+    int i = 0;
+    for (auto it = path_.begin(); it != path_.end() && i < end; ++it, ++i) {
+        if (i >= begin) result /= *it;
+    }
+    return new Path(result.string());
+}
 Path* Path::relativize(Path* other) {
     if (other == nullptr) return new Path(path_.string());
     return new Path(std::filesystem::relative(other->native(), path_).string());

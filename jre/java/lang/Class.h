@@ -32,6 +32,14 @@ class Class : public virtual Object {
     static Class<T>* forName(String* name) {
         return forName(name ? *name->utf8() : std::string());
     }
+    static Class<T>* forName(String* name, bool initialize, ClassLoader* loader) {
+        (void) initialize; (void) loader;
+        return forName(name);
+    }
+    static Class<T>* forName(const std::string& name, bool initialize, ClassLoader* loader) {
+        (void) initialize; (void) loader;
+        return forName(name);
+    }
 
     String* getName() {
         return new String(new std::string(name_));
