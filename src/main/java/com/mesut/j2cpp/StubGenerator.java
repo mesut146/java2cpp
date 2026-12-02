@@ -116,8 +116,16 @@ public class StubGenerator {
     }
 
     private void registerTypeArg(ITypeBinding binding) {
-        if (binding == null || binding.isPrimitive() || binding.isTypeVariable()
-                || binding.isWildcardType() || binding.isCapture()) {
+        if (binding == null || binding.isPrimitive() || binding.isTypeVariable()) {
+            return;
+        }
+        //a wildcard's upper bound is the class that must be declared
+        if (binding.isWildcardType()) {
+            registerTypeArg(binding.getBound());
+            return;
+        }
+        if (binding.isCapture()) {
+            registerTypeArg(binding.getWildcard());
             return;
         }
         if (binding.isArray()) {
@@ -127,6 +135,12 @@ public class StubGenerator {
         ITypeBinding[] args = binding.getTypeArguments();
         ITypeBinding erasure = binding.getErasure();
         CClass cc = ClassMap.sourceMap.get(erasure);
+        //a class used only as a type argument still needs a forward declaration
+        //in lib_common.h; register it without pulling in its own method bodies
+        if (cc != null && !cc.initialized && !binding.isFromSource()) {
+            cc.fromSource = false;
+            PreVisitor.initType(erasure, cc, null);
+        }
         //a generic type used with arguments must be forward-declared as a
         //template; inner generic types may repeat the enclosing class's
         //parameter, so collapse duplicate names in an existing template too
