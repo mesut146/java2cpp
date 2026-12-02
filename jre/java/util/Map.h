@@ -205,6 +205,24 @@ class MapImpl : public Map<K, V> {
     }
 
 public:
+    MapImpl() = default;
+    MapImpl(Map<K, V>* m) {
+        if (m == nullptr) return;
+        auto* other = dynamic_cast<MapImpl<K, V>*>(m);
+        if (other != nullptr) {
+            entries_ = other->entries_;
+            return;
+        }
+        //fallback: iterate via entrySet
+        auto* es = m->entrySet();
+        if (es == nullptr) return;
+        auto* it = es->iterator();
+        while (it != nullptr && it->hasNext()) {
+            auto* e = dynamic_cast<Map_Entry<K, V>*>(it->next());
+            if (e != nullptr) put(e->getKey(), e->getValue());
+        }
+    }
+
     V put(K key, V value) override {
         for (auto& entry : entries_) {
             if (same(entry.first, key)) {
@@ -303,6 +321,7 @@ template <typename K, typename V>
 class HashMap : public MapImpl<K, V> {
 public:
     HashMap() : MapImpl<K, V>() {}
+    HashMap(Map<K, V>* m) : MapImpl<K, V>(m) {}
     //Java's capacity hints are irrelevant to this implementation
     explicit HashMap(int initialCapacity) : MapImpl<K, V>() { (void) initialCapacity; }
     HashMap(int initialCapacity, float loadFactor) : MapImpl<K, V>() {
