@@ -162,9 +162,15 @@ final class LambdaEmitter {
             ITypeBinding nat = pb instanceof IVariableBinding
                     ? ((IVariableBinding) pb).getType() : ptype;
             String natural = null;
-            if (ptype != null && nat != null && !nat.isTypeVariable()
-                    && !nat.isCapture() && !nat.isWildcardType()) {
-                natural = sv.code.ptr(nat);
+            if (ptype != null && nat != null) {
+                if (nat.isTypeVariable() || nat.isCapture() || nat.isWildcardType()) {
+                    //capture/wildcard params have no nameable C++ type; use the
+                    //erased bound so the body can still use the parameter
+                    natural = sv.code.ptr(TypeVisitor.erasedType(nat));
+                }
+                else {
+                    natural = sv.code.ptr(nat);
+                }
             }
             if (natural != null && !natural.equals(rendered) && !"auto".equals(rendered)) {
                 decl.append(rendered).append(" p").append(i);

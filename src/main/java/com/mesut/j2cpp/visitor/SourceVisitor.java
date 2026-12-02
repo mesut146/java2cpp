@@ -38,6 +38,9 @@ public class SourceVisitor extends ASTVisitor {
     IMethodBinding currentMethod;
     boolean tryLambdaVoidMethod;
     boolean needsFallbackReturn;
+    //when writeValue already emits an erased-generic cast, skip the cast in
+    //visit(MethodInvocation) to avoid double-casting
+    boolean suppressErasedCast;
     Block currentMethodBody;
     String catchName;
     Code code = new Code();
@@ -544,6 +547,18 @@ public class SourceVisitor extends ASTVisitor {
         }
     }
 
+    //true when this type variable is a C++ template parameter at the call site:
+    //its declaring class must actually be emitted as a template (a JRE class
+    //such as java.util.Iterator is not, so its E erases to Object)
+    private boolean isCppTemplateParam(ITypeBinding tv) {
+        if (tv == null || !tv.isTypeVariable()) return false;
+        ITypeBinding decl = tv.getDeclaringClass();
+        if (decl == null) return TypeVisitor.inScope(tv);
+        String name = decl.getErasure().getQualifiedName();
+        if (JreRuntime.isImplemented(name)) return JreRuntime.isTemplateClass(name);
+        return decl.getTypeParameters().length > 0;
+    }
+
     //true when the rendered form of this type names a template parameter; a
     //wildcard never does (it renders as its erasure: Object or the bound)
     private boolean mentionsTypeVar(ITypeBinding t) {
@@ -868,7 +883,7 @@ public class SourceVisitor extends ASTVisitor {
                         //header declares a cofui accessor; define it here with a lazy value
                         code.write("%s %s::%s() { static %s v = ", code.ptr(type), this.binding,
                                 name, code.ptr(type));
-                        frag.getInitializer().accept(this);
+                        emitInitializer(frag.getInitializer(), type);
                         code.write("; return v; }\n");
                     }
                     else if (!constant) {
@@ -876,7 +891,7 @@ public class SourceVisitor extends ASTVisitor {
                         code.write("%s %s::%s", code.ptr(type), this.binding, name);
                         if (frag.getInitializer() != null) {
                             code.write(" = ");
-                            frag.getInitializer().accept(this);
+                            emitInitializer(frag.getInitializer(), type);
                         }
                         code.write(";\n");
                     }
@@ -2706,6 +2721,11 @@ public class SourceVisitor extends ASTVisitor {
     //a raw created type takes the SAM return type's arguments
     private String constructionType(ITypeBinding created, ITypeBinding iface,
             ITypeBinding samReturn) {
+        //array constructor ref (T[]::new) returns std::vector<T*>*; emit
+        //new std::vector<T*>(size) so the caller gets a sized vector
+        if (created.isArray()) {
+            return TypeVisitor.fromBinding(created).toString();
+        }
         String text = code.ptr(created);
         if (!text.endsWith("*")) return text;
         if (text.substring(0, text.length() - 1).indexOf('<') >= 0) return text;
@@ -3154,9 +3174,15 @@ public class SourceVisitor extends ASTVisitor {
         if (!Config.useMappers && !target.isPrimitive() && !target.isTypeVariable()
                 && !"java.lang.Object".equals(target.getQualifiedName())
                 && erasedTypeVariableCall(e)) {
-            write("dynamic_cast<%s>(", code.ptr(target));
-            e.accept(this);
-            write(")");
+            boolean saved = suppressErasedCast;
+            suppressErasedCast = true;
+            try {
+                write("dynamic_cast<%s>(", code.ptr(target));
+                e.accept(this);
+                write(")");
+            } finally {
+                suppressErasedCast = saved;
+            }
             return;
         }
         if (exprType != null && exprType.isPrimitive() && !target.isPrimitive()) {
@@ -3672,11 +3698,20 @@ public class SourceVisitor extends ASTVisitor {
         }
         ITypeBinding ret = binding.getReturnType();
         ITypeBinding org = binding.getMethodDeclaration().getReturnType();
-        //a generic return type is resolved by C++ template deduction or erasure;
-        //an explicit cast is neither needed nor valid in the generated code
-        if (!org.equals(ret) && (org.isWildcardType() || org.isTypeVariable())) {
+        //a generic return is erased to Object* in our JRE; cast to the resolved
+        //type when JDT substituted a concrete reference type. Skip when the type
+        //variable is a C++ template param in scope (e.g. Map<K,V>.get returns V).
+        boolean erasedGeneric = !org.equals(ret)
+                && (org.isWildcardType() || org.isTypeVariable());
+        boolean erasedCast = !Config.useMappers && erasedGeneric
+                && (org.isWildcardType() || !isCppTemplateParam(org))
+                && !ret.isPrimitive() && !ret.isTypeVariable() && !ret.isWildcardType()
+                && !ret.isCapture() && !"void".equals(ret.getName());
+        if (erasedGeneric) {
             code.note("generic return type resolved by template deduction/erasure");
         }
+        boolean doCast = erasedCast && !suppressErasedCast;
+        if (doCast) write("dynamic_cast<%s>(", code.ptr(ret));
         boolean isStatic = Modifier.isStatic(binding.getModifiers());
         if (node.getExpression() == null) {
             ITypeBinding onType = binding.getDeclaringClass();
@@ -3743,6 +3778,7 @@ public class SourceVisitor extends ASTVisitor {
             args(node.arguments(), binding.getParameterTypes());
             write(")");
         }
+        if (doCast) write(")");
         return false;
     }
 
