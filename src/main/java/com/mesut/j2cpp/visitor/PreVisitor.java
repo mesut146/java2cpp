@@ -66,6 +66,7 @@ public class PreVisitor {
                 cc.template.add(new CType(tp.getName(), true));
             }
         }
+        cc.initialized = true;
         if (binding.getSuperclass() != null) {
             if (!binding.isEnum()) {
                 cc.setSuper(TypeVisitor.fromBinding(binding.getSuperclass()));
@@ -98,7 +99,10 @@ public class PreVisitor {
                 if (TypeHelper.inHierarchy(b, iface)) { implied = true; break; }
             }
             if (implied) continue;
-            cc.ifaces.add(TypeVisitor.fromBinding(iface));
+            CType ifaceType = TypeVisitor.fromBinding(iface);
+            boolean dup = false;
+            for (CType existing : cc.ifaces) { if (existing.equals(ifaceType)) { dup = true; break; } }
+            if (!dup) cc.ifaces.add(ifaceType);
             StubGenerator.instance.addType(iface);
             seenBases.add(iface);
         }
