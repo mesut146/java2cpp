@@ -186,23 +186,41 @@ final class CppTestSupport {
             try (var walk = Files.walk(jreDir)) {
                 cpps = walk.filter(p -> p.toString().endsWith(".cpp")).sorted().toList();
             }
-            List<Path> objs = new ArrayList<>();
-            int i = 0;
-            for (Path cpp : cpps) {
-                Path obj = dir.resolve(String.format("%03d-%s.o", i++, cpp.getFileName()));
-                if (!Files.exists(obj)) {
-                    List<String> cmd = List.of(compiler.toString(), "-std=c++17",
-                            "-I" + jreStubDir, "-I" + out.toString(),
-                            "-I" + Path.of("cppRt").toAbsolutePath().toString(),
-                            "-c", cpp.toString(), "-o", obj.toString());
-                    ProcessBuilder b = new ProcessBuilder(cmd).redirectErrorStream(true);
-                    b.environment().put("CCACHE_BASEDIR", out.toString());
-                    Process p = b.start();
-                    String log = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-                    int exit = p.waitFor(120, TimeUnit.SECONDS) ? p.exitValue() : -1;
-                    assertEquals("jre runtime compile failed (" + cpp + "):\n" + log, 0, exit);
+            final List<Path> objs = new ArrayList<>();
+            for (int i = 0; i < cpps.size(); i++) {
+                objs.add(dir.resolve(String.format("%03d-%s.o", i, cpps.get(i).getFileName())));
+            }
+            int threads = Math.max(1, Math.min(4,
+                    Runtime.getRuntime().availableProcessors() / 2));
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(threads);
+            try {
+                java.util.List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+                for (int i = 0; i < cpps.size(); i++) {
+                    final Path cpp = cpps.get(i);
+                    final Path obj = objs.get(i);
+                    futures.add(pool.submit(() -> {
+                        if (Files.exists(obj)) return null;
+                        List<String> cmd = List.of(compiler.toString(), "-std=c++17",
+                                "-I" + jreStubDir, "-I" + out.toString(),
+                                "-I" + Path.of("cppRt").toAbsolutePath().toString(),
+                                "-c", cpp.toString(), "-o", obj.toString());
+                        ProcessBuilder b = new ProcessBuilder(cmd).redirectErrorStream(true);
+                        b.environment().put("CCACHE_BASEDIR", out.toString());
+                        Process p = b.start();
+                        String log = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                        int exit = p.waitFor(120, TimeUnit.SECONDS) ? p.exitValue() : -1;
+                        if (exit != 0) {
+                            throw new RuntimeException("jre runtime compile failed (" + cpp + "):\n" + log);
+                        }
+                        return null;
+                    }));
                 }
-                objs.add(obj);
+                for (java.util.concurrent.Future<?> f : futures) f.get();
+            } catch (java.util.concurrent.ExecutionException e) {
+                throw new RuntimeException(e.getCause());
+            } finally {
+                pool.shutdown();
             }
             JRE_OBJECTS.put(key, objs);
             return objs;
