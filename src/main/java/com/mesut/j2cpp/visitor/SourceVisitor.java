@@ -3702,6 +3702,10 @@ public class SourceVisitor extends ASTVisitor {
             }
             return false;
         }
+        if (operand instanceof NullLiteral) {
+            write("(%s)nullptr", code.ptr(type));
+            return false;
+        }
         if (TypeHelper.canCast(node.getExpression(), from, type)) {
             //System.out.println("static "+clazz.getType());
             //static cast
