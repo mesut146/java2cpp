@@ -138,11 +138,47 @@ public class CClass extends CStatement {
         up();
         sb.append(getIndent()).append("public:\n");
         sb.append(getIndent()).append("virtual ~").append(name).append("() = default;\n");
+        printUsingDecls(sb);
         printObjectMethods(sb);
         printFields(sb);
         printMethods(sb);
         sb.append("};//class ").append(name);
         return sb.toString();
+    }
+
+    //a derived declaration hides all base overloads with the same name in C++;
+    //stub classes only declare a subset of methods, so bring base overloads in
+    private void printUsingDecls(StringBuilder sb) {
+        if (fromSource || superClass == null) return;
+        java.util.Set<String> declared = new java.util.HashSet<>();
+        for (CMethod m : methods) {
+            if (m.isCons || m.name == null) continue;
+            declared.add(m.name.name);
+        }
+        if (declared.isEmpty()) return;
+        //only pull from the superclass chain; interfaces may name methods the
+        //superclass stub does not declare, and a wrong using breaks compilation
+        java.util.Set<String> baseNames = new java.util.HashSet<>();
+        collectBaseMethodNames(superClass, baseNames);
+        String ind = getIndent();
+        for (String n : declared) {
+            if (baseNames.contains(n)) {
+                sb.append(ind).append("using ").append(superClass.toString())
+                        .append("::").append(n).append(";\n");
+            }
+        }
+    }
+
+    private void collectBaseMethodNames(CType baseType, java.util.Set<String> out) {
+        if (baseType == null || baseType.mapped) return;
+        CClass base = ClassMap.sourceMap.get(baseType);
+        if (base == null) return;
+        for (CMethod m : base.methods) {
+            if (m.isCons || m.name == null) continue;
+            out.add(m.name.name);
+        }
+        if (base.superClass != null) collectBaseMethodNames(base.superClass, out);
+        for (CType iface : base.ifaces) collectBaseMethodNames(iface, out);
     }
 
     //java.lang.Object declares the three methods Java synthesizes/inherits everywhere.
