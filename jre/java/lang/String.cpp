@@ -195,6 +195,17 @@ int java::lang::String::lastIndexOf(String* s) {
     auto pos = value_.rfind(s->value_);
     return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
 }
+int java::lang::String::lastIndexOf(wchar_t c, int fromIndex) {
+    if (fromIndex < 0) return -1;
+    auto pos = value_.rfind(static_cast<char16_t>(c), static_cast<size_t>(fromIndex));
+    return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
+}
+int java::lang::String::lastIndexOf(String* s, int fromIndex) {
+    if (!s) return -1;
+    if (fromIndex < 0) return -1;
+    auto pos = value_.rfind(s->value_, static_cast<size_t>(fromIndex));
+    return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
+}
 std::vector<wchar_t>* java::lang::String::toCharArray() {
     auto* out = new std::vector<wchar_t>();
     for (char16_t c : value_) out->push_back(static_cast<wchar_t>(c));

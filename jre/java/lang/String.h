@@ -64,6 +64,8 @@ class String : public virtual Object, public java::io::Serializable,
     int indexOf(String* s, int fromIndex);
     int lastIndexOf(wchar_t c);
     int lastIndexOf(String* s);
+    int lastIndexOf(wchar_t c, int fromIndex);
+    int lastIndexOf(String* s, int fromIndex);
     std::vector<wchar_t>* toCharArray();
     String* replace(wchar_t from, wchar_t to);
     String* replace(String* from, String* to);
@@ -115,6 +117,7 @@ class String : public virtual Object, public java::io::Serializable,
     static String* valueOf(char c);
     static String* valueOf(wchar_t c);
     static String* valueOf(Object* o);
+    static String* valueOf(Object& o) { return valueOf(&o); }
     static String* format(String* pattern, std::vector<Object*>* args);
     private:
 
