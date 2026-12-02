@@ -3274,6 +3274,8 @@ public class SourceVisitor extends ASTVisitor {
                 write("new std::vector<%s>{", code.ptr(element));
                 boolean objectVarargs = Config.useMappers && element != null
                         && "java.lang.Object".equals(element.getQualifiedName());
+                boolean objectElem = !Config.useMappers && element != null
+                        && "java.lang.Object".equals(element.getQualifiedName());
                 for (int j = fixed; j < list.size(); j++) {
                     if (j > fixed) write(", ");
                     ITypeBinding argType = list.get(j).resolveTypeBinding();
@@ -3284,6 +3286,12 @@ public class SourceVisitor extends ASTVisitor {
                         code.note("argument boxed for Object varargs");
                         write("::j2cpp::boxArg(");
                         writeValue(list.get(j), element);
+                        write(")");
+                    }
+                    else if (objectElem && argType != null && argType.isArray()) {
+                        //runtime arrays are std::vector<T>*, not Object
+                        write("reinterpret_cast<java::lang::Object*>(");
+                        list.get(j).accept(this);
                         write(")");
                     }
                     else {
@@ -3628,14 +3636,20 @@ public class SourceVisitor extends ASTVisitor {
         for (Object o : node.expressions()) {
             if (o != node.expressions().get(0)) write(", ");
             Expression e = (Expression) o;
+            ITypeBinding et = e.resolveTypeBinding();
             //Java allows Class<URL[]> where Class<?>[] is expected; C++ has no
             //conversion between instantiations, and Class only stores a name
-            ITypeBinding et = e.resolveTypeBinding();
-            if (elemType != null && et != null && elemType.isParameterizedType()
+            boolean cast = elemType != null && et != null && elemType.isParameterizedType()
                     && et.isParameterizedType()
                     && elemType.getErasure().getQualifiedName()
                             .equals(et.getErasure().getQualifiedName())
-                    && !code.ptr(elemType).equals(code.ptr(et))) {
+                    && !code.ptr(elemType).equals(code.ptr(et));
+            //Java arrays are Object; our runtime arrays are std::vector<T>*,
+            //so storing one in an Object* array needs an explicit cast
+            boolean arrayToObject = !cast && elemType != null && et != null
+                    && "java.lang.Object".equals(elemType.getQualifiedName())
+                    && et.isArray();
+            if (cast || arrayToObject) {
                 write("reinterpret_cast<%s>(", code.ptr(elemType));
                 e.accept(this);
                 write(")");
