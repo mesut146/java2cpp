@@ -89,7 +89,8 @@ public class ForwardDeclarator {
             String indent = "";
             if (!ns.isEmpty()) {
                 sb.append("namespace ");
-                sb.append(ns);
+                String seg = com.mesut.j2cpp.Util.isKeyword(ns) ? ns + "_renamed" : ns;
+                sb.append(seg);
                 sb.append("{\n");
                 indent = "    ";
             }
@@ -101,6 +102,12 @@ public class ForwardDeclarator {
                 sb.append("\n");
             }
             for (NamespaceDecl node : nsList) {
+                boolean collides = false;
+                for (CClass dec : classList) {
+                    String cn = dec.getType() != null ? dec.getType().getName() : dec.name;
+                    if (cn.equals(node.ns)) { collides = true; break; }
+                }
+                if (collides) continue;
                 sb.append(PrintHelper.body(node.toString(), "    ")).append("\n");
             }
             if (!ns.isEmpty()) {

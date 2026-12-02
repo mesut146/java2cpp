@@ -24,7 +24,14 @@ public class Namespace extends Node {
     }
 
     public String getAll() {
-        return all;
+        if (parts.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) sb.append("::");
+            String p = parts.get(i);
+            sb.append(com.mesut.j2cpp.Util.isKeyword(p) ? p + "_renamed" : p);
+        }
+        return sb.toString();
     }
 
     @Override

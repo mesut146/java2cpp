@@ -150,6 +150,8 @@ public class CClass extends CStatement {
     //stub classes only declare a subset of methods, so bring base overloads in
     private void printUsingDecls(StringBuilder sb) {
         if (fromSource || superClass == null) return;
+        //JRE bases are hand-written; their C++ surface may differ from the JDK
+        if (com.mesut.j2cpp.JreRuntime.isImplemented(superClass.realName)) return;
         java.util.Set<String> declared = new java.util.HashSet<>();
         for (CMethod m : methods) {
             if (m.isCons || m.name == null) continue;
@@ -171,6 +173,7 @@ public class CClass extends CStatement {
 
     private void collectBaseMethodNames(CType baseType, java.util.Set<String> out) {
         if (baseType == null || baseType.mapped) return;
+        if (com.mesut.j2cpp.JreRuntime.isImplemented(baseType.realName)) return;
         CClass base = ClassMap.sourceMap.get(baseType);
         if (base == null) return;
         for (CMethod m : base.methods) {
@@ -326,7 +329,7 @@ public class CClass extends CStatement {
                 type = new CType(name);
             }
             else {
-                type = new CType(ns.all + "::" + name);
+                type = new CType(ns.getAll() + "::" + name);
             }
             type.scope = header;//?
         }
