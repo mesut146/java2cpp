@@ -206,6 +206,13 @@ public class TypeVisitor {
             if (bound != null && bound.isTypeVariable() && inScope(bound)) {
                 return fromBinding0(bound, cc, erased);
             }
+            //the erased bound is what appears in the C++ signature, so its
+            //class must be declared in lib_common.h even when no method
+            //parameter or field names it directly (Class<? extends Annotation>)
+            if (bound != null && !bound.isTypeVariable() && !bound.isWildcardType()
+                    && !bound.isCapture() && !bound.isPrimitive()) {
+                com.mesut.j2cpp.StubGenerator.instance.addType(bound);
+            }
             return Mapper.instance.mapType(erasedType(binding), cc);
         }
         if (binding.isPrimitive()) {

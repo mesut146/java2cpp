@@ -54,6 +54,15 @@ public class StubGenerator {
             addType(binding.getElementType());
             return;
         }
+        //Class<? extends Annotation>: the bound is the type that must exist
+        if (binding.isWildcardType()) {
+            addType(binding.getBound());
+            return;
+        }
+        if (binding.isCapture()) {
+            addType(binding.getWildcard());
+            return;
+        }
         //nested generic arguments (e.g. Optional<DynamicConstantDesc<Boolean>>)
         //only need a forward declaration; initializing their full hierarchy here
         //would duplicate bases and recurse through self-referential bounds
