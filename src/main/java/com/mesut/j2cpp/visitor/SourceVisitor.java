@@ -2903,6 +2903,14 @@ public class SourceVisitor extends ASTVisitor {
                 }
                 return true;
             }
+
+            @Override
+            public boolean visit(CatchClause n) {
+                //a catch parameter is local to the body
+                IBinding b = n.getException().resolveBinding();
+                if (b instanceof IVariableBinding) declared.add((IVariableBinding) b);
+                return true;
+            }
         });
         List<IVariableBinding> captures = new ArrayList<>();
         Set<IVariableBinding> seen = new HashSet<>();
@@ -3599,10 +3607,27 @@ public class SourceVisitor extends ASTVisitor {
                 write("arrays::from(");
             }
         }
+        ITypeBinding elemType = !nested && dims == 1 && type != null && type.isArray()
+                ? type.getElementType() : null;
         write("{");
         for (Object o : node.expressions()) {
             if (o != node.expressions().get(0)) write(", ");
-            ((Expression) o).accept(this);
+            Expression e = (Expression) o;
+            //Java allows Class<URL[]> where Class<?>[] is expected; C++ has no
+            //conversion between instantiations, and Class only stores a name
+            ITypeBinding et = e.resolveTypeBinding();
+            if (elemType != null && et != null && elemType.isParameterizedType()
+                    && et.isParameterizedType()
+                    && elemType.getErasure().getQualifiedName()
+                            .equals(et.getErasure().getQualifiedName())
+                    && !code.ptr(elemType).equals(code.ptr(et))) {
+                write("reinterpret_cast<%s>(", code.ptr(elemType));
+                e.accept(this);
+                write(")");
+            }
+            else {
+                e.accept(this);
+            }
         }
         write("}");
         if (!nested) write(")");
@@ -3739,7 +3764,7 @@ public class SourceVisitor extends ASTVisitor {
         boolean erasedCast = !Config.useMappers && erasedGeneric
                 && (org.isWildcardType() || !isCppTemplateParam(org))
                 && !ret.isPrimitive() && !ret.isTypeVariable() && !ret.isWildcardType()
-                && !ret.isCapture() && !"void".equals(ret.getName());
+                && !"void".equals(ret.getName());
         if (erasedGeneric) {
             code.note("generic return type resolved by template deduction/erasure");
         }
