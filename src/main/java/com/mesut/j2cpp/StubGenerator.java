@@ -303,6 +303,59 @@ public class StubGenerator {
         for (CType arg : type.typeNames) collectJreIncludes(arg, out);
     }
 
+    //true when a base class declares the same method with a different return
+    //type, i.e. this declaration is a C++ covariant override. C++ requires the
+    //returned class to be complete for covariance, so its header is included.
+    private boolean hasCovariantBaseReturn(CClass cc, CMethod method) {
+        if (method == null || method.isCons || method.isStatic() || method.type == null) return false;
+        CType ret = method.type;
+        if (ret.isPrim() || ret.isVoid() || ret.isTemplate) return false;
+        List<CType> bases = new ArrayList<>();
+        if (cc.superClass != null) bases.add(cc.superClass);
+        bases.addAll(cc.ifaces);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<CType> todo = new java.util.ArrayDeque<>(bases);
+        while (!todo.isEmpty()) {
+            CType baseType = todo.removeFirst();
+            if (baseType == null || baseType.realName == null || !seen.add(baseType.realName)) continue;
+            CClass base = ClassMap.sourceMap.get(baseType);
+            if (base == null) continue;
+            for (CMethod bm : base.methods) {
+                if (bm.isCons || bm.name == null || bm.name.name == null) continue;
+                if (!bm.name.name.equals(method.name.name)) continue;
+                if (bm.params.size() != method.params.size()) continue;
+                if (bm.type == null || bm.type.realName == null) continue;
+                if (!bm.type.realName.equals(ret.realName)) return true;
+            }
+            if (base.superClass != null) todo.add(base.superClass);
+            todo.addAll(base.ifaces);
+        }
+        return false;
+    }
+
+    //include the generated header of another stub class named in a signature.
+    //Only types that actually have a stub header (registered in the class map,
+    //not from source, not JRE-implemented) are included; otherwise the include
+    //would point at a file that is never written.
+    private void collectStubInclude(CType type, Set<String> out, String selfHeaderPath) {
+        if (type == null || type.isPrim() || type.isVoid() || type.isTemplate) return;
+        if (type.mapped || JreRuntime.isImplemented(type.realName)) {
+            for (CType arg : type.typeNames) collectStubInclude(arg, out, selfHeaderPath);
+            return;
+        }
+        if (type.realName != null) {
+            CClass target = ClassMap.sourceMap.get(type);
+            if (target != null && !target.fromSource && target.getType() != null
+                    && target.getType().realName != null) {
+                String path = IncludeList.getHeaderPath(target.getType());
+                if (path != null && !path.equals(selfHeaderPath)) {
+                    out.add("lib/" + path);
+                }
+            }
+        }
+        for (CType arg : type.typeNames) collectStubInclude(arg, out, selfHeaderPath);
+    }
+
     public void writeAll(Path dir) {
         forwardHeader.forwardDeclarator = new ForwardDeclarator(ClassMap.sourceMap);
         for (CClass cc : ClassMap.sourceMap.map.values()) {
@@ -324,10 +377,20 @@ public class StubGenerator {
             header.includes.add("lib/lib_common.h");
             Set<String> jreHeaders = new LinkedHashSet<>();
             collectBaseIncludes(cc, jreHeaders);
-            for (CField field : cc.fields) collectJreIncludes(field.type, jreHeaders);
+            for (CField field : cc.fields) {
+                collectJreIncludes(field.type, jreHeaders);
+            }
             for (CMethod method : cc.methods) {
                 collectJreIncludes(method.type, jreHeaders);
-                for (CParameter param : method.params) collectJreIncludes(param.type, jreHeaders);
+                //a covariant override needs the derived return class to be
+                //complete at the point of declaration; parameters are pointers
+                //and only need the forward declaration from lib_common.h
+                if (hasCovariantBaseReturn(cc, method)) {
+                    collectStubInclude(method.type, jreHeaders, headerPath);
+                }
+                for (CParameter param : method.params) {
+                    collectJreIncludes(param.type, jreHeaders);
+                }
             }
             for (String include : jreHeaders) header.includes.add(include);
             header.setNs(cc.getType().ns);
