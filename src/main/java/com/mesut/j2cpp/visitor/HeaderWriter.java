@@ -245,6 +245,73 @@ public class HeaderWriter {
                 : "lib/" + name.replace("$", "_").replace(".", "/") + ".h");
     }
 
+    //a name declared both by the superclass chain and by an interface has no
+    //unique lookup in C++ (e.g. Symbol.getTypeParameters and
+    //Parameterizable.getTypeParameters differ only in return type). Importing
+    //the superclass member makes the reference unambiguous.
+    private void emitAmbiguousBaseUsings(ITypeBinding binding) {
+        ITypeBinding superType = binding.getSuperclass();
+        if (superType == null || "java.lang.Object".equals(superType.getQualifiedName())) return;
+        if (binding.getInterfaces().length == 0) return;
+        Set<String> superNames = new LinkedHashSet<>();
+        collectSuperClassMethodNames(superType, superNames);
+        if (superNames.isEmpty()) return;
+        Set<String> ifaceNames = new LinkedHashSet<>();
+        for (ITypeBinding iface : binding.getInterfaces()) collectDeclaredMethodNames(iface, ifaceNames);
+        if (ifaceNames.isEmpty()) return;
+        java.util.Set<String> declared = new java.util.HashSet<>();
+        for (IMethodBinding m : binding.getDeclaredMethods()) {
+            if (!m.isConstructor()) declared.add(m.getName());
+        }
+        for (String name : superNames) {
+            if (ifaceNames.contains(name) && !declared.contains(name)
+                    && !isObjectMethod(name)) {
+                code.line("using %s::%s;\n", superType, Mapper.instance.mapMethodName(name));
+            }
+        }
+    }
+
+    private boolean isObjectMethod(String name) {
+        switch (name) {
+            case "toString": case "equals": case "hashCode": case "getClass":
+            case "clone": case "finalize": case "notify": case "notifyAll": case "wait":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    //names the superclass chain itself declares; hand-written JRE bases are
+    //skipped (their C++ surface may omit a JDK method name), and interfaces are
+    //not followed so every emitted using names a real member
+    private void collectSuperClassMethodNames(ITypeBinding type, Set<String> out) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        ITypeBinding t = type;
+        while (t != null && seen.add(t.getQualifiedName())) {
+            if (JreRuntime.isImplemented(t.getQualifiedName())) return;
+            for (IMethodBinding m : t.getDeclaredMethods()) {
+                if (!m.isConstructor()) out.add(m.getName());
+            }
+            t = t.getSuperclass();
+        }
+    }
+
+    private void collectDeclaredMethodNames(ITypeBinding type, Set<String> out) {
+        if (type == null) return;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<ITypeBinding> todo = new java.util.ArrayDeque<>();
+        todo.add(type);
+        while (!todo.isEmpty()) {
+            ITypeBinding t = todo.removeFirst();
+            if (t == null || !seen.add(t.getQualifiedName())) continue;
+            for (IMethodBinding m : t.getDeclaredMethods()) {
+                if (!m.isConstructor()) out.add(m.getName());
+            }
+            if (t.getSuperclass() != null) todo.add(t.getSuperclass());
+            for (ITypeBinding i : t.getInterfaces()) todo.add(i);
+        }
+    }
+
     //signature types of a type's own members, without its bases; used for enums
     //whose synthetic superclass (java.lang.Enum) has no generated header
     private Set<String> memberIncludes(ITypeBinding binding, List<BodyDeclaration> bodies) {
@@ -527,6 +594,7 @@ public class HeaderWriter {
             code.line("const char* j2cppClassName() const override { return \"%s\"; }\n",
                     binding.getBinaryName());
         }
+        emitAmbiguousBaseUsings(binding);
         //non-static inner classes need a reference to the enclosing instance
         ITypeBinding outer = binding.getDeclaringClass();
         boolean inner = outer != null && outer.isFromSource() && !Modifier.isStatic(binding.getModifiers());
