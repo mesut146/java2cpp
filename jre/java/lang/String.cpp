@@ -213,6 +213,12 @@ int java::lang::String::lastIndexOf(String* s, int fromIndex) {
     auto pos = value_.rfind(s->value_, static_cast<size_t>(fromIndex));
     return pos == std::u16string::npos ? -1 : static_cast<int>(pos);
 }
+void java::lang::String::getChars(int srcBegin, int srcEnd, std::vector<wchar_t>* dst, int dstBegin) {
+    if (!dst || srcBegin < 0 || srcEnd > static_cast<int>(value_.size()) || dstBegin < 0) return;
+    for (int i = srcBegin; i < srcEnd && dstBegin + (i - srcBegin) < static_cast<int>(dst->size()); ++i) {
+        (*dst)[dstBegin + (i - srcBegin)] = static_cast<wchar_t>(value_[i]);
+    }
+}
 std::vector<wchar_t>* java::lang::String::toCharArray() {
     auto* out = new std::vector<wchar_t>();
     for (char16_t c : value_) out->push_back(static_cast<wchar_t>(c));

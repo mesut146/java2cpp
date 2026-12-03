@@ -568,7 +568,18 @@ public class HeaderWriter {
             if (implied) continue;
             bases.add(iface);
         }
-        if (bases.isEmpty()) {
+        //every Java class is an Object, even when it only implements interfaces;
+        //a hand-written JRE functional interface does not derive Object, so the
+        //edge must be added explicitly. It is virtual so a path through an
+        //interface that already adds Object shares one subobject.
+        if (!hasRealSuper && !Config.useMappers) {
+            code.write("public %s%s", virtualPrefix(), TypeHelper.getObjectType());
+            for (int i = 0; i < bases.size(); i++) {
+                code.write(", public %s%s", bases.get(i).isInterface() ? virtualPrefix() : "",
+                        bases.get(i));
+            }
+        }
+        else if (bases.isEmpty()) {
             //a Java class has exactly one Object subobject; every edge that
             //introduces it is virtual so a base reached by several paths (e.g.
             //a superclass and an interface) does not duplicate it

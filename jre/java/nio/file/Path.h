@@ -43,6 +43,7 @@ class Path : public virtual java::lang::Object {
     FileSystem* getFileSystem();
     java::net::URI* toUri();
     int getNameCount();
+    int compareTo(Path* other);
     java::io::File* toFile();
     static Path* of(java::lang::String* first, std::vector<java::lang::String*>* more);
     static Path* of(java::net::URI* uri);

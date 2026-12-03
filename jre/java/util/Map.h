@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "common.h"
@@ -211,9 +212,22 @@ template <typename K, typename V>
 class MapImpl : public Map<K, V> {
     std::vector<std::pair<K, V>> entries_;
 
-    bool same(java::lang::Object* a, java::lang::Object* b) {
+    bool sameObject(java::lang::Object* a, java::lang::Object* b) {
         if (a == nullptr || b == nullptr) return a == b;
         return a->equals(b);
+    }
+
+    //map keys/values are Java references or runtime arrays (std::vector<T>*);
+    //only Object-derived pointers have equals(), arrays compare by identity
+    template <typename A>
+    bool same(A a, java::lang::Object* b) {
+        if constexpr (std::is_pointer_v<A>
+                && std::is_base_of_v<java::lang::Object, std::remove_pointer_t<A>>) {
+            return sameObject(static_cast<java::lang::Object*>(a), b);
+        }
+        else {
+            return reinterpret_cast<const void*>(a) == reinterpret_cast<const void*>(b);
+        }
     }
 
 public:

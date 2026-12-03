@@ -830,7 +830,9 @@ public class SourceVisitor extends ASTVisitor {
                     ? cls + "_" + c.getName()
                     : cls;
             code.write("%s::%s = new %s(", cls, mname, created);
-            args((List<Expression>) c.arguments());
+            IMethodBinding enumCtor = c.resolveConstructorBinding();
+            args((List<Expression>) c.arguments(),
+                    enumCtor == null ? null : enumCtor.getParameterTypes());
             code.write(");\n");
             code.line("%s::%s->_ordinal = %d;\n", cls, mname, ordinal++);
             String nameInit = Config.useMappers

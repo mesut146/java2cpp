@@ -87,6 +87,12 @@ class Class : public virtual Object {
     }
     bool isSynthetic() { return false; }
 
+    //java.lang.Class.cast: dynamic downcast to this class's type argument
+    template <typename U>
+    U cast(Object* o) { return dynamic_cast<U>(o); }
+    template <typename U>
+    U cast(Object& o) { return dynamic_cast<U>(&o); }
+
     String* toString() override {
         return new String(new std::string("class " + name_));
     }

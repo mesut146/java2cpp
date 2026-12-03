@@ -71,6 +71,7 @@ class String : public virtual Object, public java::io::Serializable,
     int lastIndexOf(wchar_t c, int fromIndex);
     int lastIndexOf(String* s, int fromIndex);
     std::vector<wchar_t>* toCharArray();
+    void getChars(int srcBegin, int srcEnd, std::vector<wchar_t>* dst, int dstBegin);
     String* replace(wchar_t from, wchar_t to);
     String* replace(String* from, String* to);
     bool matches(String* regex);

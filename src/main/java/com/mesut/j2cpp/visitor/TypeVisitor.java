@@ -138,7 +138,11 @@ public class TypeVisitor {
             CType raw = fromBinding(binding.getErasure(), cc);
             raw.typeNames.clear();
             for (ITypeBinding arg : binding.getTypeArguments()) {
-                raw.typeNames.add(fromBinding(arg, cc, wildcards));
+                CType argType = fromBinding(arg, cc, wildcards);
+                //a type argument is a Java reference (pointer in C++) unless it
+                //is a generated wildcard template parameter
+                if (!argType.isTemplate) argType.isTypeArg = true;
+                raw.typeNames.add(argType);
             }
             stripNonTemplateJreArgs(raw);
             return raw;

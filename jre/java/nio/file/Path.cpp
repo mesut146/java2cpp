@@ -75,6 +75,10 @@ bool Path::startsWith(java::lang::String* other) {
 }
 FileSystem* Path::getFileSystem() { return nullptr; }
 java::net::URI* Path::toUri() { return nullptr; }
+int Path::compareTo(Path* other) {
+    if (!other) return 1;
+    return path_.string().compare(other->path_.string());
+}
 int Path::getNameCount() { return static_cast<int>(std::distance(path_.begin(), path_.end())); }
 java::io::File* Path::toFile() { return new java::io::File(new java::lang::String(new std::string(path_.string()))); }
 Path* Path::of(java::lang::String* first, std::vector<java::lang::String*>* more) {
