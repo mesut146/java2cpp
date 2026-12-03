@@ -2284,7 +2284,7 @@ public class SourceVisitor extends ASTVisitor {
             Expression ex = labels.get(i);
             if (i > 0) write(" || ");
             if (selector != null && selector.isEnum()) {
-                write("%s == %s", sel, caseExpr(ex.toString(), selector));
+                write("%s == %s", sel, caseExpr(ex, selector));
             }
             else if (selector != null
                     && "java.lang.String".equals(selector.getQualifiedName())) {
@@ -2294,7 +2294,7 @@ public class SourceVisitor extends ASTVisitor {
             }
             else {
                 //a boxed numeric selector compares its unboxed value
-                write("*%s == %s", sel, caseExpr(ex.toString(), selector));
+                write("*%s == %s", sel, caseExpr(ex, selector));
             }
         }
     }
@@ -2311,6 +2311,9 @@ public class SourceVisitor extends ASTVisitor {
     //toString (e.g. "case 1:") and strip the keyword/colon
     private String caseExpr(SwitchCase c, ITypeBinding selector) {
         Expression ex = c.getExpression();
+        if (ex != null && (selector == null || !selector.isEnum())) {
+            return caseExpr(ex, selector);
+        }
         String ct = ex == null ? "" : ex.toString();
         if ("MISSING".equals(ct) || ct.isEmpty()) {
             ct = c.toString();
@@ -2318,6 +2321,14 @@ public class SourceVisitor extends ASTVisitor {
             if (ct.endsWith(":")) ct = ct.substring(0, ct.length() - 1);
         }
         return caseExpr(ct, selector);
+    }
+
+    //render a case label through the visitor so static imports (Flags.PUBLIC)
+    //and other name bindings get the same qualification as normal expressions
+    private String caseExpr(Expression ex, ITypeBinding selector) {
+        String rendered = renderExpr(ex, this.binding, includes);
+        if (rendered.isEmpty() || "MISSING".equals(rendered)) return caseExpr(ex.toString(), selector);
+        return rendered;
     }
 
     private String caseExpr(String ct, ITypeBinding selector) {
@@ -2350,7 +2361,7 @@ public class SourceVisitor extends ASTVisitor {
                         //Java allows a comma separated label list; C++ needs
                         //one case label per value
                         for (Object ex : c.expressions()) {
-                            code.line("case %s: ", caseExpr(ex.toString(), selector));
+                            code.line("case %s: ", ex instanceof Expression ? caseExpr((Expression) ex, selector) : caseExpr(ex.toString(), selector));
                         }
                         if (c.expressions().isEmpty()) {
                             code.line("case %s: ", caseExpr(c, selector));
@@ -2393,7 +2404,7 @@ public class SourceVisitor extends ASTVisitor {
             if (c.isDefault()) continue;
             for (Object ex : c.expressions()) {
                 write("if (%s == %s) goto %s;\n", lhs,
-                        caseExpr(ex.toString(), selector), label);
+                        ex instanceof Expression ? caseExpr((Expression) ex, selector) : caseExpr(ex.toString(), selector), label);
             }
         }
         write("goto %s;\n", defaultLabel != null ? defaultLabel : end);
