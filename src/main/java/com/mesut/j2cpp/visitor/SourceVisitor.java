@@ -565,6 +565,22 @@ public class SourceVisitor extends ASTVisitor {
         return null;
     }
 
+    //the C++ expression for a captured local at a creation site: an enclosing
+    //generated struct refers to it through its own _capN field
+    String captureRef(IVariableBinding b) {
+        if (b == null) return "nullptr";
+        String cap = anonCaptures.get(captureKey(b));
+        return cap != null ? cap : b.getName();
+    }
+
+    //JDT can hand out distinct binding objects for the same local (a pattern
+    //variable declared in an if-condition and used inside a lambda), so capture
+    //lookups go through the canonical declaration binding
+    IVariableBinding captureKey(IVariableBinding b) {
+        IVariableBinding decl = b == null ? null : b.getVariableDeclaration();
+        return decl != null ? decl : b;
+    }
+
     //true when this type variable is a C++ template parameter at the call site:
     //its declaring class must actually be emitted as a template (a JRE class
     //such as java.util.Iterator is not, so its E erases to Object)
@@ -1073,8 +1089,18 @@ public class SourceVisitor extends ASTVisitor {
                 ? null : (Statement) node.getBody().statements().get(0);
         if (b.isConstructor() && first instanceof SuperConstructorInvocation) {
             SuperConstructorInvocation sup = (SuperConstructorInvocation) first;
+            IMethodBinding supCtor = sup.resolveConstructorBinding();
+            //a classpath base constructor is only declared in its stub when some
+            //call site registered it; delegate calls must do so too
+            if (supCtor != null && Config.writeLibHeader) {
+                ITypeBinding supDecl = supCtor.getDeclaringClass();
+                if (supDecl != null && !supDecl.isFromSource()) {
+                    StubGenerator.instance.addMethod(supCtor);
+                }
+            }
             code.write(" : %s(", this.binding.getSuperclass());
-            args((List<Expression>) sup.arguments());
+            args((List<Expression>) sup.arguments(),
+                    supCtor == null ? null : supCtor.getParameterTypes());
             code.write(")");
             hasDelegation = true;
         }
@@ -1173,9 +1199,10 @@ public class SourceVisitor extends ASTVisitor {
         String name = cnameOf(type);
         List<IVariableBinding> captures = collectTypeCaptures(td);
         String enclosing = cnameOf(this.binding);
+        Map<IVariableBinding, String> savedCaptures = new HashMap<>(anonCaptures);
         anonCaptures.clear();
         for (int i = 0; i < captures.size(); i++) {
-            anonCaptures.put(captures.get(i), "_cap" + i);
+            anonCaptures.put(captureKey(captures.get(i)), "_cap" + i);
         }
         boolean hasCtor = false;
         for (Object o : td.bodyDeclarations()) {
@@ -1197,6 +1224,7 @@ public class SourceVisitor extends ASTVisitor {
         localCaptures = new ArrayList<>();
         localParent = false;
         anonCaptures.clear();
+        anonCaptures.putAll(savedCaptures);
 
         //a local class may extend a class and implement interfaces
         ITypeBinding superType = type.getSuperclass();
@@ -2618,7 +2646,10 @@ public class SourceVisitor extends ASTVisitor {
         }
 
         scope.accept(this);
-        write("->%s", mapAccessedField(binding, node.getName().getIdentifier()));
+        //a catch parameter is bound as a C++ reference, so member access is '.'
+        boolean catchRef = catchName != null && scope instanceof Name
+                && catchName.equals(scope.toString());
+        write(catchRef ? ".%s" : "->%s", mapAccessedField(binding, node.getName().getIdentifier()));
         return false;
     }
 
@@ -2958,12 +2989,10 @@ public class SourceVisitor extends ASTVisitor {
         });
         List<IVariableBinding> captures = new ArrayList<>();
         Set<IVariableBinding> seen = new HashSet<>();
+        //generated lambdas/anon classes are namespace-scope structs, so an outer
+        //lambda must also capture values only a nested struct references
+        node.getBody().accept(declaredAddingVisitor(declared));
         node.getBody().accept(new ASTVisitor() {
-            @Override
-            public boolean preVisit2(ASTNode n) {
-                return !(n instanceof LambdaExpression) && !(n instanceof AbstractTypeDeclaration);
-            }
-
             @Override
             public boolean visit(SimpleName n) {
                 IBinding b = n.resolveBinding();
@@ -2977,6 +3006,31 @@ public class SourceVisitor extends ASTVisitor {
         return captures;
     }
 
+    //adds every local declaration reachable below a node (including nested
+    //lambda parameters and inner class locals) to the declared set
+    private ASTVisitor declaredAddingVisitor(Set<IVariableBinding> declared) {
+        return new ASTVisitor() {
+            @Override
+            public boolean visit(VariableDeclarationFragment n) {
+                if (n.resolveBinding() instanceof IVariableBinding) declared.add((IVariableBinding) n.resolveBinding());
+                return true;
+            }
+
+            @Override
+            public boolean visit(SingleVariableDeclaration n) {
+                if (n.resolveBinding() instanceof IVariableBinding) declared.add((IVariableBinding) n.resolveBinding());
+                return true;
+            }
+
+            @Override
+            public boolean visit(CatchClause n) {
+                IBinding b = n.getException().resolveBinding();
+                if (b instanceof IVariableBinding) declared.add((IVariableBinding) b);
+                return true;
+            }
+        };
+    }
+
     @Override
     public boolean visit(ClassInstanceCreation node) {
         creations.emit(node);
@@ -2986,6 +3040,21 @@ public class SourceVisitor extends ASTVisitor {
     @Override
     public boolean visit(ConditionalExpression node) {
         ITypeBinding target = node.resolveTypeBinding();
+        if (patterns.hasPatterns(node.getExpression())) {
+            //a pattern variable declared in the condition is in scope in both
+            //branches; C++ has no such declaration, so hoist it into a lambda
+            //that evaluates the whole ternary
+            write("[&]() { ");
+            patterns.hoistDecls(node.getExpression());
+            write("return ");
+            node.getExpression().accept(this);
+            write(" ? ");
+            emitConditionalBranch(node.getThenExpression(), target);
+            write(" : ");
+            emitConditionalBranch(node.getElseExpression(), target);
+            write("; }()");
+            return false;
+        }
         node.getExpression().accept(this);
         write(" ? ");
         emitConditionalBranch(node.getThenExpression(), target);
@@ -3205,6 +3274,12 @@ public class SourceVisitor extends ASTVisitor {
             return;
         }
         ITypeBinding exprType = e.resolveTypeBinding();
+        //a bare nullptr cannot deduce a template parameter (accept(visitor, P));
+        //the declared parameter type makes it unambiguous
+        if (e instanceof NullLiteral && !target.isPrimitive()) {
+            write("(%s)nullptr", code.ptr(target));
+            return;
+        }
         //Class<T> only stores the name, so a class literal can adopt the type
         //argument of the target (declared variable, parameter or return type)
         if (e instanceof TypeLiteral && target.isParameterizedType()
@@ -4078,7 +4153,7 @@ public class SourceVisitor extends ASTVisitor {
         boolean isStatic = Modifier.isStatic(binding.getModifiers());
         IVariableBinding variableBinding = (IVariableBinding) binding;
         ITypeBinding onType = variableBinding.getDeclaringClass();
-        String captured = anonCaptures.get(variableBinding);
+        String captured = anonCaptures.get(captureKey(variableBinding));
         if (captured != null) {
             write(captured);
             return false;
@@ -4219,7 +4294,10 @@ public class SourceVisitor extends ASTVisitor {
             if (variableBinding.isField()) {
                 CName mapped = mapAccessedField(variableBinding, name);
                 node.getQualifier().accept(this);
-                write("->%s", mapped);
+                //a catch parameter is a C++ reference, so member access is '.'
+                boolean catchRef = catchName != null
+                        && catchName.equals(node.getQualifier().toString());
+                write(catchRef ? ".%s" : "->%s", mapped);
                 return false;
             }
             else if (variableBinding.isParameter()) {

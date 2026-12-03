@@ -46,9 +46,12 @@ final class LambdaEmitter {
         if (!Config.useMappers) TypeVisitor.suppressTypeVars = true;
         String name = nextName();
         List<IVariableBinding> captures = sv.collectLambdaCaptures(node);
+        //a lambda nested in another lambda body must not lose the outer
+        //capture mapping while it renders its own body
+        java.util.Map<IVariableBinding, String> savedCaptures = new java.util.HashMap<>(sv.anonCaptures);
         sv.anonCaptures.clear();
         for (int i = 0; i < captures.size(); i++) {
-            sv.anonCaptures.put(captures.get(i), "_cap" + i);
+            sv.anonCaptures.put(sv.captureKey(captures.get(i)), "_cap" + i);
         }
 
         //render the body against the enclosing instance so field and implicit
@@ -86,6 +89,7 @@ final class LambdaEmitter {
         sv.currentMethod = savedMethod;
         sv.needsFallbackReturn = savedFallback;
         sv.anonCaptures.clear();
+        sv.anonCaptures.putAll(savedCaptures);
 
         //cu is null in HeaderWriter's include-scanning visitors; the generated
             //decls are discarded there, so just use the global namespace
@@ -198,7 +202,7 @@ final class LambdaEmitter {
         sv.write("new %s(", name);
         for (int i = 0; i < captures.size(); i++) {
             if (i > 0) sv.write(", ");
-            sv.write(captures.get(i).getName());
+            sv.write(sv.captureRef(captures.get(i)));
         }
         if (needsParent) {
             if (!captures.isEmpty()) sv.write(", ");

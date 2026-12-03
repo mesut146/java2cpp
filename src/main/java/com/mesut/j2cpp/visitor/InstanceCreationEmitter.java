@@ -1,7 +1,6 @@
 package com.mesut.j2cpp.visitor;
 
 import com.mesut.j2cpp.Config;
-import com.mesut.j2cpp.JreRuntime;
 import com.mesut.j2cpp.Logger;
 import com.mesut.j2cpp.StubGenerator;
 import org.eclipse.jdt.core.dom.*;
@@ -43,9 +42,10 @@ final class InstanceCreationEmitter {
             if (!sv.selfHeaders.contains(header)) sv.includes.add(header);
         }
         //a header-inline container instantiation stores its elements by value, so
-        //its element types must be complete before the template is instantiated
-        if (sv.completeTypeArgs && !binding.isFromSource()
-                && JreRuntime.isImplemented(binding.getErasure().getQualifiedName())) {
+        //its element types must be complete before the template is instantiated.
+        //This applies to JRE containers and to classpath stubs that inherit their
+        //virtual members (WeakHashMap<Entry*,..> instantiates Map's defaults)
+        if (sv.completeTypeArgs && !binding.isFromSource()) {
             for (ITypeBinding arg : binding.getTypeArguments()) {
                 sv.addCompleteInclude(arg);
             }
@@ -76,7 +76,7 @@ final class InstanceCreationEmitter {
                 sv.write(direct ? "%s(" : "new %s(", lc.name);
                 for (int i = 0; i < lc.captures.size(); i++) {
                     if (i > 0) sv.write(", ");
-                    sv.write(lc.captures.get(i).getName());
+                    sv.write(sv.captureRef(lc.captures.get(i)));
                 }
                 if (lc.needsParent) {
                     if (!lc.captures.isEmpty()) sv.write(", ");
@@ -140,9 +140,10 @@ final class InstanceCreationEmitter {
             }
             //collect effectively-final locals captured by the anonymous body
             List<IVariableBinding> captures = sv.collectCaptures(node.getAnonymousClassDeclaration());
+            java.util.Map<IVariableBinding, String> savedCaptures = new java.util.HashMap<>(sv.anonCaptures);
             sv.anonCaptures.clear();
             for (int i = 0; i < captures.size(); i++) {
-                sv.anonCaptures.put(captures.get(i), "_cap" + i);
+                sv.anonCaptures.put(sv.captureKey(captures.get(i)), "_cap" + i);
             }
             //render the anonymous class body's methods into the generated subclass
             boolean savedKeep = TypeVisitor.keepTypeVars;
@@ -152,6 +153,7 @@ final class InstanceCreationEmitter {
             String body = sv.renderAnonyBody(node.getAnonymousClassDeclaration(), binding);
             TypeVisitor.keepTypeVars = savedKeep;
             sv.anonCaptures.clear();
+            sv.anonCaptures.putAll(savedCaptures);
 
             //anon bodies may reference fields of the enclosing class via _parent_ref
             //the body may name the enclosing instance bare (Outer.this used as a
@@ -217,7 +219,7 @@ final class InstanceCreationEmitter {
             //pass captured values first, followed by base constructor arguments
             for (int i = 0; i < captures.size(); i++) {
                 if (i > 0) sv.write(", ");
-                sv.write(captures.get(i).getName());
+                sv.write(sv.captureRef(captures.get(i)));
             }
             if (needsParent && enclosing != null) {
                 if (!captures.isEmpty()) sv.write(", ");
